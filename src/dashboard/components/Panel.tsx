@@ -159,7 +159,7 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
   return (
     <div className="card flex min-w-0 flex-col p-4 lg:min-h-[540px] border border-zinc-200/80 shadow-sm">
       <div className="flex items-center justify-between gap-2 pb-3">
-        <div className="tabs overflow-x-auto">
+        <div className="tabs min-w-0 overflow-x-auto">
           {tabs.map((t) => (
             <button key={t.dim} className={`tab whitespace-nowrap ${t.dim === active ? 'tab-active' : ''}`} onClick={() => setActive(t.dim)}>
               {t.label}
