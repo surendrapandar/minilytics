@@ -139,7 +139,7 @@ export function Settings({ siteId }: { siteId: string }) {
             href={`https://${site.domain}/?ml_ignore=true`}
             target="_blank"
             rel="noopener"
-            className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50"
+            className="rounded-lg border border-stone-300 bg-surface px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50"
           >
             Stop tracking my visits on {site.domain}
           </a>
@@ -193,7 +193,7 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
       </Section>
 
       {(saved || error) && (
-        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 rounded-xl px-4 py-2 text-sm text-white shadow-lg ${error ? 'bg-red-600' : 'bg-ink'}`}>
+        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 rounded-xl px-4 py-2 text-sm shadow-lg ${error ? 'bg-red-600 text-white' : 'bg-ink text-paper'}`}>
           {error || saved}
         </div>
       )}
@@ -551,7 +551,7 @@ function AiSetup({ site, origin }: { site: Site; origin: string }) {
   const [open, setOpen] = useState(false);
   const prompt = buildAiPrompt(site, origin);
   return (
-    <section className="card border-violet-200 bg-gradient-to-br from-violet-50 to-white p-6">
+    <section className="card border-violet-200 bg-gradient-to-br from-violet-50 to-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">✨ Set up with AI</h2>

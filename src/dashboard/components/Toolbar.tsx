@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../App';
 import type { Overview, Query, Site } from '../lib/api';
+import { ThemeToggle } from './ThemeToggle';
 import { dayInTz } from '../lib/format';
 import { BackButton } from './BackButton';
 import { Favicon } from './Icons';
@@ -37,7 +38,7 @@ function granularitiesForSpan(span: number): Granularity[] {
   return ['month'];
 }
 
-export function Dropdown({ button, children, align = 'left' }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right' }) {
+export function Dropdown({ button, children, align = 'left', className = '' }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -47,7 +48,7 @@ export function Dropdown({ button, children, align = 'left' }: { button: ReactNo
     return () => document.removeEventListener('mousedown', on);
   }, [open]);
   return (
-    <div className="relative flex" ref={ref}>
+    <div className={`relative flex ${className}`} ref={ref}>
       <div className="flex" onClick={() => setOpen((o) => !o)}>
         {button}
       </div>
@@ -157,7 +158,8 @@ export function Toolbar({
         )}
       </Dropdown>
 
-      <div className="flex h-9 items-stretch rounded-lg border border-zinc-200 bg-white shadow-sm">
+      {/* On phones the date controls get their own full-width row, unless the bar is stuck (then it stays one row). */}
+      <div className={`flex h-9 items-stretch justify-between rounded-lg border border-zinc-200 bg-surface shadow-sm ${compact ? '' : 'max-sm:order-last max-sm:flex-1'}`}>
         <button className={`rounded-l-lg px-2.5 text-base text-zinc-500 hover:bg-zinc-50 transition-colors ${secondary}`} onClick={() => shift(-1)} aria-label="Previous period">
           ‹
         </button>
@@ -213,6 +215,7 @@ export function Toolbar({
 
       <div className={`flex ${secondary}`}>
       <Dropdown
+        align="right"
         button={
           <button className="btn h-9 px-3 text-xs font-medium text-zinc-700">
             {GRANULARITIES.find((g) => g.value === currentGranularity)?.label ?? 'Daily'} <Chevron />
@@ -246,6 +249,8 @@ export function Toolbar({
           <path d="M21 3v5h-5" />
         </svg>
       </button>
+
+      <ThemeToggle className={`btn h-9 w-9 px-0 text-zinc-600 ${secondary}`} />
     </div>
   );
 }

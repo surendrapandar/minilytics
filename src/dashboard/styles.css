@@ -2,17 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
-html, body { background: #f8fafc; color: #09090b; }
+/* Light values. .keep-light restores them inside dark mode, for parts with their own look (live map, code blocks). */
+:root, .keep-light, .code {
+  --paper: 248 250 252; --surface: 255 255 255; --ink: 9 9 11;
+  --visitors-soft: 224 231 255; --revenue-soft: 209 250 229;
+  --zinc-50: 250 250 250; --zinc-100: 244 244 245; --zinc-200: 228 228 231; --zinc-300: 212 212 216; --zinc-400: 161 161 170;
+  --zinc-500: 113 113 122; --zinc-600: 82 82 91; --zinc-700: 63 63 70; --zinc-800: 39 39 42; --zinc-900: 24 24 27;
+  --stone-50: 250 250 249; --stone-100: 245 245 244; --stone-200: 231 229 228; --stone-300: 214 211 209; --stone-400: 168 162 158;
+  --stone-500: 120 113 108; --stone-600: 87 83 78; --stone-700: 68 64 60; --stone-800: 41 37 36; --stone-900: 28 25 23;
+  --amber-50: 255 251 235; --amber-200: 253 230 138; --amber-700: 180 83 9; --amber-800: 146 64 14; --amber-900: 120 53 15;
+  --red-50: 254 242 242; --red-200: 254 202 202; --red-700: 185 28 28;
+  --emerald-50: 236 253 245; --emerald-100: 209 250 229; --emerald-200: 167 243 208; --emerald-800: 6 95 70;
+  --violet-50: 245 243 255; --violet-200: 221 214 254; --violet-700: 109 40 217;
+  --indigo-50: 238 242 255; --indigo-100: 224 231 255;
+  --sky-50: 240 249 255; --sky-700: 3 105 161;
+}
+.dark {
+  color-scheme: dark;
+  --paper: 9 9 11; --surface: 24 24 27; --ink: 244 244 245;
+  --visitors-soft: 40 44 90; --revenue-soft: 6 60 44;
+  --zinc-50: 32 32 36; --zinc-100: 39 39 42; --zinc-200: 52 52 58; --zinc-300: 70 70 78; --zinc-400: 113 113 122;
+  --zinc-500: 161 161 170; --zinc-600: 186 186 194; --zinc-700: 212 212 216; --zinc-800: 228 228 231; --zinc-900: 244 244 245;
+  --stone-50: 32 32 36; --stone-100: 39 39 42; --stone-200: 52 52 58; --stone-300: 70 70 78; --stone-400: 113 113 122;
+  --stone-500: 161 161 170; --stone-600: 186 186 194; --stone-700: 212 212 216; --stone-800: 228 228 231; --stone-900: 244 244 245;
+  --amber-50: 50 37 12; --amber-200: 99 70 18; --amber-700: 251 191 36; --amber-800: 252 211 77; --amber-900: 253 230 138;
+  --red-50: 60 20 20; --red-200: 110 36 36; --red-700: 252 165 165;
+  --emerald-50: 6 46 34; --emerald-100: 6 60 44; --emerald-200: 6 78 59; --emerald-800: 110 231 183;
+  --violet-50: 38 30 66; --violet-200: 76 60 130; --violet-700: 196 181 253;
+  --indigo-50: 30 33 70; --indigo-100: 40 44 90;
+  --sky-50: 12 40 60; --sky-700: 125 211 252;
+}
+
+html, body { background: rgb(var(--paper)); color: rgb(var(--ink)); }
 body { font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11', 'tnum' 1; -webkit-font-smoothing: antialiased; }
 
 @layer components {
-  .card { @apply rounded-xl border border-zinc-200/80 bg-white shadow-card transition-shadow; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 hover:text-zinc-900 hover:border-zinc-300 disabled:opacity-50; }
-  .btn-dark { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-800 disabled:opacity-50; }
-  .input { @apply w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100; }
+  .card { @apply rounded-xl border border-zinc-200/80 bg-surface shadow-card transition-shadow; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-surface px-3.5 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 hover:text-zinc-900 hover:border-zinc-300 disabled:opacity-50; }
+  .btn-dark { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-paper shadow-sm transition hover:bg-zinc-800 disabled:opacity-50; }
+  .input { @apply w-full rounded-lg border border-zinc-200 bg-surface px-3 py-1.5 text-xs outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100; }
   .label { @apply mb-1 block text-xs font-medium text-zinc-600; }
   .tabs { @apply inline-flex rounded-lg bg-zinc-100/90 p-1 border border-zinc-200/50; }
   .tab { @apply rounded-md px-2.5 py-1 text-xs font-medium text-zinc-500 transition hover:text-zinc-900; }
-  .tab-active { @apply bg-white text-zinc-900 shadow-sm border border-zinc-200/60; }
+  .tab-active { @apply bg-surface text-zinc-900 shadow-sm border border-zinc-200/60; }
   .code { @apply block overflow-x-auto whitespace-pre rounded-lg bg-zinc-950 p-4 font-mono text-[13px] leading-relaxed text-zinc-200 border border-zinc-800; }
 }

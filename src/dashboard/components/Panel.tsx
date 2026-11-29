@@ -122,7 +122,7 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
               {r.revenue !== 0 && <span className="hidden text-xs font-medium text-emerald-600 group-hover:inline">{money(r.revenue)}</span>}
               {sort === 'revenue' ? money(r.revenue, true) : fmtNumber(r.visitors)}
             </div>
-            <div className="pointer-events-none absolute left-1/2 top-full z-30 mt-1 hidden w-60 -translate-x-1/2 rounded-lg bg-zinc-950 px-3 py-2 text-xs text-white shadow-xl group-hover:block border border-zinc-800">
+            <div className="pointer-events-none absolute left-1/2 top-full z-30 mt-1 hidden w-60 -translate-x-1/2 keep-light rounded-lg bg-zinc-950 px-3 py-2 text-xs text-white shadow-xl group-hover:block border border-zinc-800">
               <div className="mb-1 truncate font-medium text-zinc-100">{r.label ?? '(none)'}</div>
               <div className="flex justify-between"><span className="text-zinc-400">Visitors</span>{fmtNumber(r.visitors)}</div>
               {r.pageviews !== undefined && dim === 'page' && <div className="flex justify-between"><span className="text-zinc-400">Pageviews</span>{fmtNumber(r.pageviews)}</div>}
@@ -157,7 +157,7 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
   const filtered = (data ?? []).filter((r) => !search || (r.label ?? '').toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="card flex min-h-[540px] flex-col p-4 border border-zinc-200/80 shadow-sm">
+    <div className="card flex min-w-0 flex-col p-4 lg:min-h-[540px] border border-zinc-200/80 shadow-sm">
       <div className="flex items-center justify-between gap-2 pb-3">
         <div className="tabs overflow-x-auto">
           {tabs.map((t) => (

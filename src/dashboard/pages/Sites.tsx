@@ -4,6 +4,7 @@ import { ConnectAI } from '../components/ConnectAI';
 import { Favicon } from '../components/Icons';
 import { Logo } from '../components/Logo';
 import { Modal } from '../components/Modal';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
 import { Area, Bar, ComposedChart, ResponsiveContainer, YAxis } from 'recharts';
 import { currencyDecimals } from '../../shared/currency';
@@ -59,6 +60,7 @@ export function Sites() {
               {me.user.email}
             </button>
           )}
+          <ThemeToggle className="btn w-8 self-stretch px-0" />
           <button className="btn" onClick={logout}>
             Log out
           </button>
@@ -66,7 +68,7 @@ export function Sites() {
             ✦ Connect AI
           </button>
           <button className="btn-dark" onClick={() => setAdding(true)}>
-            + Add website
+            + Add<span className="max-sm:hidden"> website</span>
           </button>
         </div>
       </div>
@@ -140,7 +142,7 @@ function AllSitesCard({ sites, sparks }: { sites: Site[]; sparks: SiteSpark[] | 
       <div className="flex items-center gap-3">
         <div className="flex -space-x-2">
           {sites.slice(0, 3).map((s) => (
-            <span key={s.id} className="rounded-md ring-2 ring-white">
+            <span key={s.id} className="rounded-md ring-2 ring-surface">
               <Favicon domain={s.domain} size={20} />
             </span>
           ))}
