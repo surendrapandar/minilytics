@@ -79,6 +79,7 @@ export function Toolbar({
   onRefresh,
   onLive,
   loading,
+  compact = false,
 }: {
   site: Site;
   sites: Site[];
@@ -88,6 +89,8 @@ export function Toolbar({
   onRefresh: () => void;
   onLive: () => void;
   loading: boolean;
+  /** The toolbar is stuck to the top of the page. On phones it then hides the prev/next arrows, granularity, Live and refresh so the bar stays one row. */
+  compact?: boolean;
 }) {
   const [from, setFrom] = useState(q.from ?? '');
   const [to, setTo] = useState(q.to ?? '');
@@ -113,14 +116,16 @@ export function Toolbar({
   const requestedGranularity = q.granularity as Granularity | undefined;
   const currentGranularity = requestedGranularity && allowedGranularities.includes(requestedGranularity) ? requestedGranularity : overview?.range.granularity;
 
+  const secondary = compact ? 'max-sm:hidden' : '';
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className={`flex flex-wrap items-center gap-2 ${compact ? 'max-sm:gap-1.5' : ''}`}>
       <BackButton to="/" label="" className="btn h-9 w-9 justify-center px-0 text-zinc-600" />
       <Dropdown
         button={
           <button className="btn h-9 px-3 text-xs font-semibold text-zinc-900 border-zinc-200">
             <Favicon domain={site.domain} size={18} />
-            <span className="max-w-[180px] truncate">{site.name}</span>
+            <span className={`truncate ${compact ? 'max-w-[180px] max-sm:max-w-[96px]' : 'max-w-[180px]'}`}>{site.name}</span>
             <Chevron />
           </button>
         }
@@ -153,12 +158,13 @@ export function Toolbar({
       </Dropdown>
 
       <div className="flex h-9 items-stretch rounded-lg border border-zinc-200 bg-white shadow-sm">
-        <button className="rounded-l-lg px-2.5 text-base text-zinc-500 hover:bg-zinc-50 transition-colors" onClick={() => shift(-1)} aria-label="Previous period">
+        <button className={`rounded-l-lg px-2.5 text-base text-zinc-500 hover:bg-zinc-50 transition-colors ${secondary}`} onClick={() => shift(-1)} aria-label="Previous period">
           ‹
         </button>
         <Dropdown
+          align={compact ? 'right' : 'left'}
           button={
-            <button className="flex h-full items-center gap-1.5 border-x border-zinc-200 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition-colors">
+            <button className={`flex h-full items-center gap-1.5 border-x border-zinc-200 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition-colors ${compact ? 'max-sm:rounded-lg max-sm:border-x-0' : ''}`}>
               {label} <Chevron />
             </button>
           }
@@ -196,7 +202,7 @@ export function Toolbar({
           )}
         </Dropdown>
         <button
-          className="rounded-r-xl px-3 text-xl text-stone-500 hover:bg-stone-50 disabled:opacity-30"
+          className={`rounded-r-xl px-3 text-xl text-stone-500 hover:bg-stone-50 disabled:opacity-30 ${secondary}`}
           onClick={() => shift(1)}
           disabled={!canForward}
           aria-label="Next period"
@@ -205,6 +211,7 @@ export function Toolbar({
         </button>
       </div>
 
+      <div className={`flex ${secondary}`}>
       <Dropdown
         button={
           <button className="btn h-9 px-3 text-xs font-medium text-zinc-700">
@@ -227,12 +234,13 @@ export function Toolbar({
           ))
         }
       </Dropdown>
+      </div>
 
-      <button className="btn h-9 px-3 text-xs font-medium text-zinc-700" onClick={onLive} title="Live map (M)">
+      <button className={`btn h-9 px-3 text-xs font-medium text-zinc-700 ${secondary}`} onClick={onLive} title="Live map (M)">
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live
       </button>
 
-      <button className="btn h-9 w-9 px-0 text-zinc-600" onClick={onRefresh} aria-label="Refresh">
+      <button className={`btn h-9 w-9 px-0 text-zinc-600 ${secondary}`} onClick={onRefresh} aria-label="Refresh">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>
           <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
           <path d="M21 3v5h-5" />
