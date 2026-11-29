@@ -9,6 +9,8 @@
   var endpoint = script.getAttribute('data-api') || new URL(script.src).origin + '/api/event';
   var allowLocal = script.hasAttribute('data-allow-localhost');
   var cookieDomain = script.getAttribute('data-domain');
+  // data-cookieless: nothing is stored in the browser; the server derives a daily visitor id instead.
+  var cookieless = script.hasAttribute('data-cookieless');
   var VID = 'ml_vid', SID = 'ml_sid', YEAR = 31536000, SESSION = 1800;
 
   var queued = (w.minilytics && w.minilytics.q) || [];
@@ -48,7 +50,7 @@
     }
     return null;
   }
-  var domain = rootDomain();
+  var domain = cookieless ? cookieDomain : rootDomain();
   function writeCookie(name, value, maxAge) {
     d.cookie = name + '=' + encodeURIComponent(value) + '; path=/; max-age=' + maxAge + '; SameSite=Lax' +
       (domain ? '; domain=' + domain : '') + (loc.protocol === 'https:' ? '; Secure' : '');
@@ -60,7 +62,9 @@
       return (c === 'x' ? r : (r & 3) | 8).toString(16);
     });
   }
+  var mem = {}; // cookieless: the ids the server sent back, in memory only
   function ids() {
+    if (cookieless) return mem;
     var vid = readCookie(VID) || uuid();
     var sid = readCookie(SID) || uuid();
     writeCookie(VID, vid, YEAR);
@@ -82,7 +86,7 @@
   }
   function send(type, extra, beacon) {
     var id = ids();
-    var body = { w: siteId, t: type, u: cleanUrl(loc.href), vid: id.vid, sid: id.sid, sw: w.screen ? screen.width : 0 };
+    var body = { w: siteId, t: type, u: cleanUrl(loc.href), vid: id.vid, sid: id.sid, ck: cookieless ? 1 : undefined, sw: w.screen ? screen.width : 0 };
     for (var k in extra) if (extra[k] !== undefined) body[k] = extra[k];
     var json = JSON.stringify(body);
     // text/plain keeps this a "simple" request: no CORS preflight, works with sendBeacon.
@@ -90,8 +94,16 @@
       try { if (nav.sendBeacon(endpoint, new Blob([json], { type: 'text/plain' }))) return; } catch (e) {}
     }
     try {
-      fetch(endpoint, { method: 'POST', body: json, keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'text/plain' } }).catch(noop);
+      fetch(endpoint, { method: 'POST', body: json, keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'text/plain' } })
+        .then(remember).catch(noop);
     } catch (e) {}
+  }
+
+  function remember(res) {
+    if (!cookieless || res.status !== 202) return;
+    return res.json().then(function (j) {
+      if (j && j.vid && (j.vid !== mem.vid || j.sid !== mem.sid)) { mem = { vid: j.vid, sid: j.sid }; tagCheckoutLinks(); }
+    });
   }
 
   // ---- engaged time (only while the tab is visible)
@@ -138,23 +150,25 @@
     pageview();
   });
 
-  // ---- goals, outbound links, Dodo / Stripe checkout links
+  // ---- goals, outbound links, checkout links
   function goal(name, props) {
     if (!name) return;
     send('goal', { n: String(name).slice(0, 64), p: props || undefined }, true);
   }
   function attribution() {
     var id = ids();
+    if (!id.vid) return {}; // cookieless, before the first pageview is recorded
     return { ml_visitor_id: id.vid, ml_session_id: id.sid };
   }
-  // Checkout links carry the visitor: Dodo links as metadata, Stripe payment links (buy.stripe.com) in
-  // client_reference_id, unless the site already sets its own. They're tagged as soon as they appear on the
+  // Checkout links carry the visitor. Keep the merchant's own reference ID if it already exists.
+  // Links are tagged as soon as they appear on the
   // page, not just on click, because other scripts (e.g. Umami's click tracking) may copy the href and
   // navigate before our click handler runs.
   function tagCheckoutLink(a) {
     try {
       var u = new URL(a.href);
       var att = attribution();
+      if (!att.ml_visitor_id) return;
       var q = u.searchParams;
       if (/(^|\.)dodopayments\.com$/.test(u.hostname)) {
         q.set('metadata_ml_visitor_id', att.ml_visitor_id);
@@ -163,13 +177,18 @@
         var ref = q.get('client_reference_id');
         if (ref && ref.indexOf('ml_') !== 0) return;
         q.set('client_reference_id', 'ml_' + att.ml_visitor_id + '__' + att.ml_session_id);
+      } else if ((u.hostname === 'buy.polar.sh' || u.hostname === 'sandbox.polar.sh') && /^\/polar_cl_/.test(u.pathname)) {
+        var polarRef = q.get('reference_id');
+        var prefix = 'ml_polar_' + siteId + '__';
+        if (polarRef && polarRef.indexOf(prefix) !== 0) return;
+        q.set('reference_id', prefix + att.ml_visitor_id + '__' + att.ml_session_id);
       } else return;
       var next = u.toString();
       if (a.href !== next) a.href = next;
     } catch (e) {}
   }
   function tagCheckoutLinks() {
-    var links = d.querySelectorAll('a[href*="dodopayments.com"], a[href*="buy.stripe.com"]');
+    var links = d.querySelectorAll('a[href*="dodopayments.com"], a[href*="buy.stripe.com"], a[href*="polar.sh"]');
     for (var i = 0; i < links.length; i++) tagCheckoutLink(links[i]);
   }
   var tagQueued = false;

@@ -175,6 +175,7 @@ The Terms, Privacy and Refund pages (`/terms`, `/privacy`, `/refund`) are plain-
 - **Ignore your own visits:** open `https://yoursite.com/?ml_ignore=true` once per browser
 - **Single-page apps** (Next.js, React Router…) are handled automatically
 - **Subdomains:** `app.yoursite.com` and `yoursite.com` share the same visitor, because the cookie is set on the root domain
+- **No cookies at all:** add `data-cookieless` (see [Cookieless mode](#cookieless-mode))
 
 ### Tracking a specific tweet / article
 
@@ -188,6 +189,28 @@ https://yoursite.com/?ref=launch-tweet            (short version)
 
 For SEO, Google never shares the search keyword, but **Entry page** with the **Google** referrer tells you which
 article people found you through.
+
+### Cookieless mode
+
+Add `data-cookieless` to store nothing in the visitor's browser (no cookie, no local storage), for sites that can't
+set cookies without asking for consent first (e.g. in the EU):
+
+```html
+<script defer data-website-id="SITE_ID" data-cookieless src="https://YOUR-MINILYTICS-HOST/js/script.js"></script>
+```
+
+The server then identifies a visitor by a hash of a random daily salt, the site, the IP and the user agent. The salt
+is deleted when its UTC day ends, so a hash can't be traced back to an IP, and the raw IP is never stored. A visit
+still ends after 30 minutes of inactivity. What changes:
+
+- **A visitor is new every day.** Visitor counts over several days add up the daily uniques, and journeys spread
+  over several days aren't linked (subscription renewals still go to the first payment's visitor).
+- **Checkouts must be tagged on the day of the visit.** There is no cookie to read on your server: send
+  `window.minilytics.attribution()` from the browser with the checkout or sign-up request and put it in the
+  checkout metadata (Stripe: also in `subscription_data.metadata`, so the first invoice after a free trial is
+  credited too). Payment links are tagged automatically, as in the default mode.
+- **A proxied script must forward the visitor's IP**, or every visitor looks the same (Vercel rewrites do).
+- **Subdomains** count as your own site for outbound links only when you set `data-domain="yoursite.com"`.
 
 ## Revenue attribution
 
@@ -240,11 +263,21 @@ One Stripe account selling for several of your sites? Point each site's webhook 
 skipped by sites it clearly isn't for (the buyer was only seen on another site, or a renewal from a customer who only
 paid on another site). To make it explicit, add `ml_site_id: '<SITE_ID>'` to the checkout's `metadata`.
 
+### Polar
+
+1. Open **Settings & install → Connect payments → Polar** in Minilytics. If your Polar organization sells for multiple sites, save the product IDs for each site before connecting its webhook.
+2. In Polar **Settings → Webhooks**, add `https://YOUR-HOST/api/webhooks/polar/SITE_ID` with the **Raw** format and API version `2026-10`. Subscribe to `order.paid` and `order.refunded`, then save the endpoint's signing secret in Minilytics.
+3. On pages with the tracker, Polar Checkout Links carry the visitor and session in `reference_id` when that parameter is available. When creating a Checkout Session in your backend, merge `ml_visitor_id` and `ml_session_id` into its metadata from the `ml_vid` and `ml_sid` cookies. For either checkout type, set the success URL to a tracked page such as `https://yoursite.com/thanks?checkout_id={CHECKOUT_ID}`.
+
+Polar revenue includes paid orders after discounts and before tax, with full and partial refunds subtracted. Orders without a visitor match still contribute to site revenue.
+
+To backfill earlier payments, open **Import past Polar orders** in the same panel and enter a Polar organization access token with `orders:read`. Use a dedicated test site for Sandbox data. Imports merge orders already received by webhook. For historical orders, the import uses the order's creation date for the sale and its last-modified date for any cumulative refund without a matching webhook.
+
 ### How credit is given
 
 A payment goes to the paying visitor's last visit that came from a real source (last non-direct
 touch). So "clicked a tweet, came back directly 17 days later and paid" is credited to the tweet. If metadata is
-missing, Minilytics tries, in order: the return page (`?payment_id=` / `?session_id=`), an earlier payment by the same customer
+missing, Minilytics tries, in order: the return page (`?payment_id=` / `?session_id=` / `?checkout_id=`), an earlier payment by the same customer
 (renewals), an email you `identify()`'d, and finally checkout timing (used only when exactly one visitor clicked a Dodo or
 Stripe checkout link in the 3 hours before the payment). The Journey tab shows how each payment was matched, and **Try
 matching again** re-runs this for older payments.
@@ -308,7 +341,7 @@ No analytics tool is 100% accurate. These are the main gaps and how this project
 - **Ad blockers** block some analytics domains. Proxy the script through your own domain (Settings shows a Next.js
   rewrite). Payments are always recorded by the webhook, even when the visitor's browser blocked tracking.
 - **Safari** keeps cookies set by JavaScript for at most 7 days. A Safari visitor who returns after more than a week counts as new. The
-  email fallback above recovers most of these payments.
+  email fallback above recovers most of these payments. Cookieless mode has no such cap, but counts a visitor as new every day.
 - **Bots** are filtered by user agent and the `navigator.webdriver` flag.
 - Revenue in a different currency than the site's is converted only when Dodo gives a settlement amount in the site's currency.
 
@@ -321,10 +354,14 @@ npm run build && npm run dev:api      # http://localhost:8787
 npm run dev:web                       # optional: hot-reloading dashboard on http://localhost:5173
 
 npm run seed                          # optional: 30 days of demo data ("ShipKit" site)
+npm run seed:bots                     # optional: synthetic crawler data (run after seed)
 npm test                              # unit tests
 npm run smoke                         # end-to-end test against the running dev server
+npm run smoke:bots                    # bot collection, filtering and isolation tests
 node scripts/smoke-hosted.mjs         # hosted-mode test (see the comment at the top for how to start it)
 ```
+
+See the [bot analytics guide](docs/bot-analytics.md) for live server-side tracking setup and local testing details.
 
 ## How it's built
 

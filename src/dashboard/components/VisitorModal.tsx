@@ -74,7 +74,7 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
               const pays = p.payments.filter((x) => x.ts >= s.started_at && x.ts <= s.last_seen_at + 30 * 60_000);
               return (
                 <div key={s.id} className="relative border-l-2 border-stone-100 pl-5">
-                  <div className="absolute -left-[7px] top-1 h-3 w-3 rounded-full bg-visitors ring-4 ring-white" />
+                  <div className="absolute -left-[7px] top-1 h-3 w-3 rounded-full bg-visitors ring-4 ring-surface" />
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="font-semibold">{fmtDateTime(s.started_at, site.timezone)}</span>
                     <span className="flex items-center gap-1.5 rounded-md bg-stone-100 px-2 py-0.5">

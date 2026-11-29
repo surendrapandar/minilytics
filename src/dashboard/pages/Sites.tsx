@@ -4,6 +4,7 @@ import { ConnectAI } from '../components/ConnectAI';
 import { Favicon } from '../components/Icons';
 import { Logo } from '../components/Logo';
 import { Modal } from '../components/Modal';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
 import { Area, Bar, ComposedChart, ResponsiveContainer, YAxis } from 'recharts';
 import { currencyDecimals } from '../../shared/currency';
@@ -26,9 +27,10 @@ export function Sites() {
   const [connecting, setConnecting] = useState(false);
   const [period, setPeriod] = usePref('ml_sites_period', '30d');
   const [reloadKey, setReloadKey] = useState(0);
-  const { data: sites, loading: loadingSites } = useApi<Site[]>('/api/sites', reloadKey);
-  const { data: sparks, loading: loadingSparks } = useApi<SiteSpark[]>(`/api/sites-overview?period=${period}`, reloadKey);
+  const { data: sites, loading: loadingSites, error: sitesError } = useApi<Site[]>('/api/sites', reloadKey);
+  const { data: sparks, loading: loadingSparks, error: sparksError } = useApi<SiteSpark[]>(`/api/sites-overview?period=${period}`, reloadKey);
   const loading = loadingSites || loadingSparks;
+  const loadError = sitesError ? `Couldn't load your websites: ${sitesError}` : sparksError ? `Couldn't load the latest numbers: ${sparksError}` : null;
 
   useEffect(() => {
     if (sites && !sites.length) setAdding(true);
@@ -58,6 +60,7 @@ export function Sites() {
               {me.user.email}
             </button>
           )}
+          <ThemeToggle className="btn w-8 self-stretch px-0" />
           <button className="btn" onClick={logout}>
             Log out
           </button>
@@ -65,7 +68,7 @@ export function Sites() {
             ✦ Connect AI
           </button>
           <button className="btn-dark" onClick={() => setAdding(true)}>
-            + Add website
+            + Add<span className="max-sm:hidden"> website</span>
           </button>
         </div>
       </div>
@@ -88,6 +91,12 @@ export function Sites() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <p role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {loadError}
+        </p>
+      )}
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} />}
@@ -133,7 +142,7 @@ function AllSitesCard({ sites, sparks }: { sites: Site[]; sparks: SiteSpark[] | 
       <div className="flex items-center gap-3">
         <div className="flex -space-x-2">
           {sites.slice(0, 3).map((s) => (
-            <span key={s.id} className="rounded-md ring-2 ring-white">
+            <span key={s.id} className="rounded-md ring-2 ring-surface">
               <Favicon domain={s.domain} size={20} />
             </span>
           ))}

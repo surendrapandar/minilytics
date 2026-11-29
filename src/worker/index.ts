@@ -1,5 +1,6 @@
 import { Hono, type Context, type Next } from 'hono';
 import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
 import { handleEvent } from './collect';
 import { forgetSite, type AppEnv, type Site } from './env';
 import { clearSession, currentUser, googleCallback, googleStart, isHosted, requireUser, setSession, siteAccessSql } from './auth';
@@ -13,6 +14,10 @@ import { createPersonalToken, listTokens, revokeGrant } from './tokens';
 import { convertForeignPayments } from './fx';
 import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 import { handleClearDatafastImport, handleImportBatch } from './importer';
+import { handlePolarImport, handlePolarWebhook } from './polar';
+import { polarId } from '../shared/polar';
+
+import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 
 const app = new Hono<AppEnv>();
 const MAX_FAILURES = 10;
@@ -40,8 +45,10 @@ app.use('/api/event', cors({ origin: '*', allowMethods: ['POST', 'OPTIONS'], max
 app.post('/api/event', handleEvent);
 app.post('/api/webhooks/dodo/:siteId', handleDodoWebhook);
 app.post('/api/webhooks/stripe/:siteId', handleStripeWebhook);
+app.post('/api/webhooks/polar/:siteId', handlePolarWebhook);
 app.post('/api/v1/payments', handlePaymentApi);
 app.post('/api/v1/goals', handleGoalApi);
+app.post('/api/v1/bots', bodyLimit({ maxSize: BOT_MAX_BODY, onError: c => c.json({ error: 'Payload too large' }, 413) }), collectBot);
 
 // ---------- AI assistants: MCP server + the OAuth flow that hands out its tokens
 // Bearer tokens only (no cookies), so any origin may call these: browser-based MCP clients need CORS.
@@ -99,7 +106,7 @@ app.post('/api/auth/login', async (c) => {
     return c.json({ error: 'Too many wrong attempts. Try again in 15 minutes.' }, 429);
   }
   const { password } = await c.req.json<{ password?: string }>().catch(() => ({ password: undefined }));
-  if (!password || !passwordsMatch(password, c.env.ADMIN_PASSWORD)) {
+  if (!password || !(await passwordsMatch(password, c.env.ADMIN_PASSWORD))) {
     await new Promise((r) => setTimeout(r, 500));
     return c.json({ error: 'Wrong password' }, 401);
   }
@@ -164,7 +171,12 @@ function validTimezone(tz: string) {
 }
 
 const mask = (secret: string | null | undefined) => (secret ? '••••••••' : null);
-const publicSite = (s: Site) => ({ ...s, dodo_webhook_secret: mask(s.dodo_webhook_secret), stripe_webhook_secret: mask(s.stripe_webhook_secret) });
+const publicSite = (s: Site) => ({
+  ...s,
+  dodo_webhook_secret: mask(s.dodo_webhook_secret),
+  stripe_webhook_secret: mask(s.stripe_webhook_secret),
+  polar_webhook_secret: mask(s.polar_webhook_secret),
+});
 
 app.get('/api/sites', async (c) => {
   const now = Date.now();
@@ -244,12 +256,23 @@ app.patch('/api/sites/:id', async (c) => {
   if (typeof b.stripe_webhook_secret === 'string' && !b.stripe_webhook_secret.includes('•')) {
     next.stripe_webhook_secret = b.stripe_webhook_secret.trim() || null;
   }
+  if (typeof b.polar_webhook_secret === 'string' && !b.polar_webhook_secret.includes('•')) {
+    const secret = b.polar_webhook_secret.trim();
+    if (secret.length > 256 || /\s/.test(secret)) return c.json({ error: 'Enter a valid Polar webhook signing secret' }, 400);
+    next.polar_webhook_secret = secret || null;
+  }
+  if (typeof b.polar_product_ids === 'string') {
+    const ids = b.polar_product_ids.split(/[\s,]+/).filter(Boolean).map(polarId);
+    if (ids.some((id) => !id)) return c.json({ error: 'Enter Polar product IDs as UUIDs, separated by commas or spaces' }, 400);
+    next.polar_product_ids = [...new Set(ids)].join(',') || null;
+  }
   if (typeof b.dodo_product_ids === 'string') {
     const ids = b.dodo_product_ids.split(/[\s,]+/).filter((x) => /^pdt_[\w-]+$/.test(x));
     next.dodo_product_ids = ids.join(',') || null;
   }
   await c.env.DB.prepare(
-    'UPDATE sites SET name = ?, domain = ?, timezone = ?, currency = ?, dodo_webhook_secret = ?, dodo_product_ids = ?, stripe_webhook_secret = ? WHERE id = ?',
+    `UPDATE sites SET name = ?, domain = ?, timezone = ?, currency = ?, dodo_webhook_secret = ?,
+     dodo_product_ids = ?, stripe_webhook_secret = ?, polar_webhook_secret = ?, polar_product_ids = ? WHERE id = ?`,
   )
     .bind(
       next.name,
@@ -259,6 +282,8 @@ app.patch('/api/sites/:id', async (c) => {
       next.dodo_webhook_secret,
       next.dodo_product_ids ?? null,
       next.stripe_webhook_secret ?? null,
+      next.polar_webhook_secret ?? null,
+      next.polar_product_ids ?? null,
       site.id,
     )
     .run();
@@ -277,8 +302,8 @@ app.post('/api/sites/:id/rotate-key', async (c) => {
 app.delete('/api/sites/:id', async (c) => {
   const id = c.get('site').id;
   await c.env.DB.batch(
-    // Everything stored for the site, so deleting it really removes its visitors' data.
-    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products'].map((t) =>
+    // Everything stored for the site, including crawler requests and payment routing records.
+    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'bot_hits'].map((t) =>
       c.env.DB.prepare(`DELETE FROM ${t} WHERE site_id = ?`).bind(id),
     ).concat(c.env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id)),
   );
@@ -286,8 +311,11 @@ app.delete('/api/sites/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+app.get('/api/sites/:id/bots', botStats);
+
 // Import historical data (DataFast / Plausible)
 app.post('/api/sites/:id/import/datafast', handleImportBatch);
+app.post('/api/sites/:id/import/polar', handlePolarImport);
 app.delete('/api/sites/:id/import/datafast', handleClearDatafastImport);
 
 // ---------- stats
@@ -376,6 +404,16 @@ app.all('*', async (c) => {
   if (!PUBLIC_PAGES.test(path)) headers.set('X-Robots-Tag', 'noindex');
   const status = PUBLIC_PAGES.test(path) || APP_PAGES.test(path) ? 200 : 404;
   return new Response(index.body, { status, headers });
+});
+
+// Unexpected failures answer in JSON so the dashboard can say what went wrong. The common one on the
+// free plan is D1's daily row-read limit: every query fails until it resets at midnight UTC.
+app.onError((err, c) => {
+  console.error(err);
+  if (/daily row (read|write) limit/i.test(err.message)) {
+    return c.json({ error: "The database hit Cloudflare's free daily limit. It resets at 00:00 UTC, or upgrade to Workers Paid." }, 503);
+  }
+  return c.json({ error: 'Something went wrong. Try again in a moment.' }, 500);
 });
 
 export default app;

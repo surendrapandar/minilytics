@@ -1,8 +1,10 @@
 import type { Context } from 'hono';
 import { classify } from '../shared/sources';
+import { polarCheckoutId } from '../shared/polar';
 import { siteOwnerActive } from './auth';
 import { getSite, type AppEnv, type Site } from './env';
-import { isOwnerVisit } from './owner';
+import { cookielessIds, type VisitHints } from './cookieless';
+import { clientIp, isOwnerVisit } from './owner';
 import { isBot, parseUA } from './lib/ua';
 import { creditedSessionSql, dodoProductOfLink, learnDodoProducts } from './payments';
 
@@ -16,6 +18,8 @@ interface Payload {
   r?: string;
   vid: string;
   sid: string;
+  /** Cookieless mode: the tracker sends no ids, the server derives them (see cookieless.ts). */
+  ck?: number;
   sw?: number;
   n?: string;
   p?: Record<string, unknown>;
@@ -56,7 +60,9 @@ export async function handleEvent(c: Context<AppEnv>) {
   } catch {
     return c.body(null, 400);
   }
-  if (!body || !isId(body.w) || !TYPES.has(body.t) || !isId(body.vid) || !isId(body.sid)) return c.body(null, 400);
+  if (!body || !isId(body.w) || !TYPES.has(body.t)) return c.body(null, 400);
+  const cookieless = body.ck === 1;
+  if (!cookieless && (!isId(body.vid) || !isId(body.sid))) return c.body(null, 400);
 
   const ua = c.req.header('user-agent') ?? '';
   if (isBot(ua)) return c.body(null, 202);
@@ -77,8 +83,31 @@ export async function handleEvent(c: Context<AppEnv>) {
   // Owners checking their own site would otherwise show up as visitors and "online".
   if (await isOwnerVisit(c, site)) return c.body(null, 202);
 
-  await ingest(c.env.DB, site, body, url, ua, geoOf(c), Date.now());
+  const now = Date.now();
+  const geo = geoOf(c);
+  if (cookieless) {
+    // The visitor id always comes from the daily hash; ids sent along only count if they match an open session.
+    Object.assign(body, await cookielessIds(c.env.DB, site.id, clientIp(c), ua, now, visitHints(body, site, ua, geo)));
+  }
+  await ingest(c.env.DB, site, body, url, ua, geo, now);
+  // The tracker keeps these in memory only, to tag checkouts (window.minilytics.attribution()).
+  if (cookieless) return c.json({ vid: body.vid, sid: body.sid }, 202);
   return c.body(null, 202);
+}
+
+/** What cookieless mode can use to keep a visit together when the IP changes (see cookieless.ts). */
+function visitHints(body: Payload, site: Site, ua: string, geo: Geo): VisitHints {
+  const hints: VisitHints = { sid: isId(body.sid) ? body.sid : undefined };
+  if (body.t === 'pageview' && body.r) {
+    try {
+      const r = new URL(body.r);
+      if (/^https?:$/.test(r.protocol) && belongsTo(r.hostname, site.domain)) {
+        const { browser, os, device } = parseUA(ua, Number(body.sw) || undefined);
+        hints.from = { path: normalizePath(r.pathname), browser, os, device, country: geo.country, city: geo.city };
+      }
+    } catch {}
+  }
+  return hints;
 }
 
 export interface Geo {
@@ -205,15 +234,14 @@ export async function ingest(
   if (product || (paid && /^pay_[\w-]{4,64}$/.test(paid))) await learnDodoProducts(db, site, product ? [product] : [], paid);
 }
 
-/**
- * Dodo sends buyers back to your return URL with ?payment_id=pay_... and Stripe with ?session_id=cs_...
- * (when the success URL has {CHECKOUT_SESSION_ID}). Seeing that on a pageview tells us exactly which
- * visitor made the payment, even when the checkout had no metadata.
- */
+/** Match a checkout to the visitor who lands on the site's tracked success page. */
 function claimPayment(db: D1Database, siteId: string, vid: string, url: URL, now: number): D1PreparedStatement[] {
   const q = url.searchParams;
-  const paymentId = q.get('payment_id') ?? q.get('subscription_id') ?? q.get('session_id');
-  if (!paymentId || !/^(pay|sub)_[\w-]{4,64}$|^cs_(test|live)_\w{4,200}$/.test(paymentId)) return [];
+  const legacyId = q.get('payment_id') ?? q.get('subscription_id') ?? q.get('session_id');
+  const legacy = legacyId && /^(pay|sub)_[\w-]{4,64}$|^cs_(test|live)_\w{4,200}$/.test(legacyId);
+  const paymentId = legacy ? legacyId : polarCheckoutId(q.get('checkout_id'));
+  if (!paymentId) return [];
+  const match = legacy ? '? IN (id, subscription_id, checkout_id)' : "provider = 'polar' AND checkout_id = ?";
   return [
     db
       .prepare('INSERT OR IGNORE INTO payment_claims (site_id, payment_id, visitor_id, ts) VALUES (?, ?, ?, ?)')
@@ -223,13 +251,13 @@ function claimPayment(db: D1Database, siteId: string, vid: string, url: URL, now
       .prepare(
         `UPDATE payments SET visitor_id = ?, matched_by = 'return_page',
            session_id = (${creditedSessionSql()})
-         WHERE site_id = ? AND ? IN (id, subscription_id, checkout_id) AND visitor_id IS NULL`,
+         WHERE site_id = ? AND ${match} AND visitor_id IS NULL`,
       )
       .bind(vid, siteId, vid, now + 60_000, siteId, paymentId),
     db
       .prepare(
-        `UPDATE visitors SET email = COALESCE(email, (SELECT email FROM payments WHERE site_id = ? AND ? IN (id, subscription_id, checkout_id) LIMIT 1)),
-           name = COALESCE(name, (SELECT name FROM payments WHERE site_id = ? AND ? IN (id, subscription_id, checkout_id) LIMIT 1))
+        `UPDATE visitors SET email = COALESCE(email, (SELECT email FROM payments WHERE site_id = ? AND ${match} LIMIT 1)),
+           name = COALESCE(name, (SELECT name FROM payments WHERE site_id = ? AND ${match} LIMIT 1))
          WHERE site_id = ? AND id = ?`,
       )
       .bind(siteId, paymentId, siteId, paymentId, siteId, vid),

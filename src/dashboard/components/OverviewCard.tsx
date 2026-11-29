@@ -80,18 +80,18 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
                   <stop offset="100%" stopColor="#6366f1" stopOpacity={0.0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid vertical={false} stroke="#f1f5f9" strokeDasharray="3 3" />
+              <CartesianGrid vertical={false} stroke="rgb(var(--zinc-100))" strokeDasharray="3 3" />
               <XAxis
                 dataKey="bucket"
                 tickFormatter={(b) => bucketLabel(b, g)}
-                tick={{ fill: '#71717a', fontSize: 11 }}
+                tick={{ fill: 'rgb(var(--zinc-500))', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
                 minTickGap={28}
               />
               <YAxis
                 yAxisId="v"
-                tick={{ fill: '#71717a', fontSize: 11 }}
+                tick={{ fill: 'rgb(var(--zinc-500))', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
                 width={40}
@@ -101,7 +101,7 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
               <YAxis
                 yAxisId="r"
                 orientation="right"
-                tick={{ fill: '#71717a', fontSize: 11 }}
+                tick={{ fill: 'rgb(var(--zinc-500))', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
                 width={50}
@@ -116,7 +116,7 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
                   if (!active || !payload?.length) return null;
                   const d = payload[0].payload as Overview['series'][0];
                   return (
-                    <div className="card min-w-[180px] border border-zinc-200 bg-white/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur">
+                    <div className="card min-w-[180px] border border-zinc-200 bg-surface/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur">
                       <div className="mb-2 font-semibold text-zinc-900">{bucketLabel(d.bucket, g, true)}</div>
                       <Row color="bg-indigo-500" label="Visitors" value={fmtNumber(d.visitors)} />
                       <Row color="bg-zinc-300" label="Pageviews" value={fmtNumber(d.pageviews)} />
@@ -138,7 +138,7 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
                   strokeWidth={2}
                   fill="url(#vis)"
                   dot={false}
-                  activeDot={{ r: 4, fill: '#6366f1', stroke: '#fff', strokeWidth: 2 }}
+                  activeDot={{ r: 4, fill: '#6366f1', stroke: 'rgb(var(--surface))', strokeWidth: 2 }}
                   isAnimationActive={false}
                 />
               )}
