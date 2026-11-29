@@ -108,7 +108,7 @@ export function Dashboard({ siteId }: { siteId: string }) {
       <div className="mx-auto max-w-[1480px] px-3 pb-6 sm:px-6 lg:pb-10">
         <div ref={sentinel} className="h-px" aria-hidden />
         <div
-          className={`sticky top-0 z-30 -mx-3 border-b bg-paper/90 px-3 backdrop-blur transition-[padding,border-color] duration-200 motion-reduce:transition-none sm:-mx-6 sm:px-6 ${
+          className={`sticky top-0 z-40 -mx-3 border-b bg-paper/90 px-3 backdrop-blur transition-[padding,border-color] duration-200 motion-reduce:transition-none sm:-mx-6 sm:px-6 ${
             stuck ? 'border-stone-200 py-2' : 'border-transparent pb-0 pt-6 lg:pt-10'
           }`}
         >
