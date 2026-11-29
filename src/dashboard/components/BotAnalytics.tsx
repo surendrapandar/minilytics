@@ -18,7 +18,7 @@ interface BotData {
   pages: { path: string; requests: number }[];
   pageTraffic: { bucket: string; path: string; requests: number }[];
   pageBots: (BotRow & { hostname: string; path: string })[];
-  recent: { ts: number; bot: string; category: string; hostname: string; path: string }[];
+  recent: { ts: number; bot: string; category: string; hostname: string; path: string; requests: number }[];
 }
 const GROUPS: { key: Group; label: string }[] = [
   { key: 'answers', label: 'AI answers' },
@@ -186,9 +186,9 @@ export function BotAnalytics() {
             </button>)}{!content.rows.length && <p className="p-6 text-sm text-stone-400">No matching {view}.</p>}</div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 px-5 py-3 text-xs text-stone-400"><p>Server-reported traffic · {site.timezone} · Human filters do not apply · Identities unverified</p><button className="font-medium text-stone-500 hover:text-ink" aria-expanded={showRecent} onClick={() => setShowRecent(!showRecent)}>{showRecent ? 'Hide' : 'Show'} recent requests {showRecent ? '↑' : '↓'}</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 px-5 py-3 text-xs text-stone-400"><p>Server-reported traffic · {site.timezone} · Human filters do not apply · Identities unverified</p><button className="font-medium text-stone-500 hover:text-ink" aria-expanded={showRecent} onClick={() => setShowRecent(!showRecent)}>{showRecent ? 'Hide' : 'Show'} latest crawls {showRecent ? '↑' : '↓'}</button></div>
         {content.rows.length > 10 && <p className="px-5 pb-3 text-xs text-stone-400">Chart shows the top 10 {view}. Select specific items to compare them.</p>}
-        {showRecent && <div className="overflow-auto border-t border-stone-100 px-5 pb-4"><table className="w-full text-left text-sm"><thead><tr className="text-stone-400"><th scope="col" className="py-3">Time ({site.timezone})</th><th scope="col">Crawler</th><th scope="col">Page</th></tr></thead><tbody>{data.recent.map((r, i) => <tr key={i} className="border-t border-stone-100"><td className="whitespace-nowrap py-3 pr-4">{new Date(r.ts).toLocaleString(undefined, { timeZone: site.timezone })}</td><td className="pr-4"><span className="inline-flex items-center gap-2 whitespace-nowrap"><CrawlerIcon name={provider(r.bot)} size={18} />{r.bot}</span></td><td className="break-all">{r.hostname}{r.path}</td></tr>)}</tbody></table><p className="text-xs text-stone-400">Up to 30 recent matching requests. Page picker shows up to 100 paths.</p></div>}
+        {showRecent && <div className="overflow-auto border-t border-stone-100 px-5 pb-4"><table className="w-full text-left text-sm"><thead><tr className="text-stone-400"><th scope="col" className="py-3">Last crawled ({site.timezone})</th><th scope="col">Crawler</th><th scope="col">Page</th><th scope="col" className="text-right">Requests</th></tr></thead><tbody>{data.recent.map((r, i) => <tr key={i} className="border-t border-stone-100"><td className="whitespace-nowrap py-3 pr-4">{new Date(r.ts).toLocaleString(undefined, { timeZone: site.timezone })}</td><td className="pr-4"><span className="inline-flex items-center gap-2 whitespace-nowrap"><CrawlerIcon name={provider(r.bot)} size={18} />{r.bot}</span></td><td className="break-all pr-4">{r.hostname}{r.path}</td><td className="text-right tabular-nums">{fmtNumber(r.requests)}</td></tr>)}</tbody></table><p className="text-xs text-stone-400">The 30 crawler and page pairs crawled most recently in this range. Page picker shows up to 100 paths.</p></div>}
       </>}
   </section>;
 }

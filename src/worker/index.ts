@@ -17,7 +17,7 @@ import { handleClearDatafastImport, handleImportBatch } from './importer';
 import { handlePolarImport, handlePolarWebhook } from './polar';
 import { polarId } from '../shared/polar';
 
-import { collectBot, botStats } from './bots';
+import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 
 const app = new Hono<AppEnv>();
 const MAX_FAILURES = 10;
@@ -48,7 +48,7 @@ app.post('/api/webhooks/stripe/:siteId', handleStripeWebhook);
 app.post('/api/webhooks/polar/:siteId', handlePolarWebhook);
 app.post('/api/v1/payments', handlePaymentApi);
 app.post('/api/v1/goals', handleGoalApi);
-app.post('/api/v1/bots', bodyLimit({ maxSize: 4096, onError: c => c.json({ error: 'Payload too large' }, 413) }), collectBot);
+app.post('/api/v1/bots', bodyLimit({ maxSize: BOT_MAX_BODY, onError: c => c.json({ error: 'Payload too large' }, 413) }), collectBot);
 
 // ---------- AI assistants: MCP server + the OAuth flow that hands out its tokens
 // Bearer tokens only (no cookies), so any origin may call these: browser-based MCP clients need CORS.
@@ -303,7 +303,7 @@ app.delete('/api/sites/:id', async (c) => {
   const id = c.get('site').id;
   await c.env.DB.batch(
     // Everything stored for the site, including crawler requests and payment routing records.
-    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'bot_requests'].map((t) =>
+    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'bot_hits'].map((t) =>
       c.env.DB.prepare(`DELETE FROM ${t} WHERE site_id = ?`).bind(id),
     ).concat(c.env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id)),
   );
