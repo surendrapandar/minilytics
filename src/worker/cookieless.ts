@@ -15,6 +15,8 @@
  */
 
 const SESSION_MS = 30 * 60_000;
+/** How far back a session may have started and still be continued from a same-site referrer. */
+const LOOKBACK_MS = 3 * 60 * 60_000;
 
 /** Cookieless visitor ids: 'c' + 31 hex chars. Cookie mode ids are UUIDs, so they never match this. */
 const COOKIELESS_VID = "visitor_id LIKE 'c%' AND length(visitor_id) = 32";
@@ -96,12 +98,14 @@ export async function cookielessIds(
   if (f) {
     const { results } = await db
       .prepare(
+        // started_at bounds the lookup to the recent sessions (sessions_site_time index): without it this read every
+        // session of the site. A visit that is still open but began more than LOOKBACK_MS ago is rare enough to miss.
         `SELECT id, visitor_id FROM sessions
-         WHERE site_id = ? AND exit_page = ? AND last_seen_at > ? AND ${COOKIELESS_VID}
+         WHERE site_id = ? AND started_at > ? AND exit_page = ? AND last_seen_at > ? AND ${COOKIELESS_VID}
            AND browser IS ? AND os IS ? AND device IS ? AND country IS ? AND city IS ?
          LIMIT 2`,
       )
-      .bind(siteId, f.path, since, f.browser, f.os, f.device, f.country, f.city)
+      .bind(siteId, now - LOOKBACK_MS, f.path, since, f.browser, f.os, f.device, f.country, f.city)
       .all<{ id: string; visitor_id: string }>();
     if (results.length === 1) return { vid: results[0].visitor_id, sid: results[0].id };
   }

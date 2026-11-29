@@ -8,6 +8,8 @@ interface FakeSession {
   id: string;
   visitor: string;
   lastSeen: number;
+  /** Defaults to lastSeen. */
+  started?: number;
   exit?: string;
   browser?: string | null;
   os?: string | null;
@@ -29,11 +31,11 @@ function fakeDb(sessions: FakeSession[] = []) {
         .map((s) => ({ visitor_id: s.visitor }));
     }
     if (sql.includes('exit_page = ?')) {
-      const [, path, since, browser, os, device, country, city] = args as [string, string, number, ...(string | null)[]];
+      const [, startedAfter, path, since, browser, os, device, country, city] = args as [string, number, string, number, ...(string | null)[]];
       return sessions
         .filter(
           (s) =>
-            s.exit === path && s.lastSeen > since && isCookielessVid(s.visitor) &&
+            (s.started ?? s.lastSeen) > startedAfter && s.exit === path && s.lastSeen > since && isCookielessVid(s.visitor) &&
             (s.browser ?? null) === browser && (s.os ?? null) === os && (s.device ?? null) === device &&
             (s.country ?? null) === country && (s.city ?? null) === city,
         )
@@ -186,6 +188,8 @@ describe('keeping a visit together when the IP changes', () => {
       [left(), '/guides', { ...MAC, browser: 'Safari' }],
       [left(), '/guides', { ...MAC, city: 'Chambéry' }],
       [left({ lastSeen: T0 - 31 * 60_000 }), '/guides', MAC],
+      // Still open, but started too long ago to be looked up (bounded read).
+      [left({ started: T0 - 4 * 3_600_000 }), '/guides', MAC],
     ];
     for (const [session, path, ua] of cases) {
       resetSaltCache();
