@@ -61,7 +61,9 @@ Cloudflare's free plan.
 - **Live globe** (press `M`): every visitor on your site right now, on a 3D globe or 2D map, with a live feed of page views, goals and payments, optional sounds, light/dark map and fullscreen. Map tiles from [OpenFreeMap](https://openfreemap.org), free with no API key
 - Anonymous visitors get friendly, stable names like "brown fox"
 - Click any row to filter the whole dashboard (for example "only visitors from the launch tweet")
+- **Import from DataFast / Plausible**: upload historical exports (.zip or .csv) from the web dashboard or CLI
 - Multiple websites, one login
+- **Ask your AI**: connect Claude, ChatGPT or Cursor over MCP and ask "which tweets made me money this month?" ([how](#use-it-from-ai-assistants-mcp))
 
 ## Deploy for free (about 10 minutes)
 
@@ -173,6 +175,7 @@ The Terms, Privacy and Refund pages (`/terms`, `/privacy`, `/refund`) are plain-
 - **Ignore your own visits:** open `https://yoursite.com/?ml_ignore=true` once per browser
 - **Single-page apps** (Next.js, React Router…) are handled automatically
 - **Subdomains:** `app.yoursite.com` and `yoursite.com` share the same visitor, because the cookie is set on the root domain
+- **No cookies at all:** add `data-cookieless` (see [Cookieless mode](#cookieless-mode))
 
 ### Tracking a specific tweet / article
 
@@ -186,6 +189,28 @@ https://yoursite.com/?ref=launch-tweet            (short version)
 
 For SEO, Google never shares the search keyword, but **Entry page** with the **Google** referrer tells you which
 article people found you through.
+
+### Cookieless mode
+
+Add `data-cookieless` to store nothing in the visitor's browser (no cookie, no local storage), for sites that can't
+set cookies without asking for consent first (e.g. in the EU):
+
+```html
+<script defer data-website-id="SITE_ID" data-cookieless src="https://YOUR-MINILYTICS-HOST/js/script.js"></script>
+```
+
+The server then identifies a visitor by a hash of a random daily salt, the site, the IP and the user agent. The salt
+is deleted when its UTC day ends, so a hash can't be traced back to an IP, and the raw IP is never stored. A visit
+still ends after 30 minutes of inactivity. What changes:
+
+- **A visitor is new every day.** Visitor counts over several days add up the daily uniques, and journeys spread
+  over several days aren't linked (subscription renewals still go to the first payment's visitor).
+- **Checkouts must be tagged on the day of the visit.** There is no cookie to read on your server: send
+  `window.minilytics.attribution()` from the browser with the checkout or sign-up request and put it in the
+  checkout metadata (Stripe: also in `subscription_data.metadata`, so the first invoice after a free trial is
+  credited too). Payment links are tagged automatically, as in the default mode.
+- **A proxied script must forward the visitor's IP**, or every visitor looks the same (Vercel rewrites do).
+- **Subdomains** count as your own site for outbound links only when you set `data-domain="yoursite.com"`.
 
 ## Revenue attribution
 
@@ -238,11 +263,21 @@ One Stripe account selling for several of your sites? Point each site's webhook 
 skipped by sites it clearly isn't for (the buyer was only seen on another site, or a renewal from a customer who only
 paid on another site). To make it explicit, add `ml_site_id: '<SITE_ID>'` to the checkout's `metadata`.
 
+### Polar
+
+1. Open **Settings & install → Connect payments → Polar** in Minilytics. If your Polar organization sells for multiple sites, save the product IDs for each site before connecting its webhook.
+2. In Polar **Settings → Webhooks**, add `https://YOUR-HOST/api/webhooks/polar/SITE_ID` with the **Raw** format and API version `2026-10`. Subscribe to `order.paid` and `order.refunded`, then save the endpoint's signing secret in Minilytics.
+3. On pages with the tracker, Polar Checkout Links carry the visitor and session in `reference_id` when that parameter is available. When creating a Checkout Session in your backend, merge `ml_visitor_id` and `ml_session_id` into its metadata from the `ml_vid` and `ml_sid` cookies. For either checkout type, set the success URL to a tracked page such as `https://yoursite.com/thanks?checkout_id={CHECKOUT_ID}`.
+
+Polar revenue includes paid orders after discounts and before tax, with full and partial refunds subtracted. Orders without a visitor match still contribute to site revenue.
+
+To backfill earlier payments, open **Import past Polar orders** in the same panel and enter a Polar organization access token with `orders:read`. Use a dedicated test site for Sandbox data. Imports merge orders already received by webhook. For historical orders, the import uses the order's creation date for the sale and its last-modified date for any cumulative refund without a matching webhook.
+
 ### How credit is given
 
 A payment goes to the paying visitor's last visit that came from a real source (last non-direct
 touch). So "clicked a tweet, came back directly 17 days later and paid" is credited to the tweet. If metadata is
-missing, Minilytics tries, in order: the return page (`?payment_id=` / `?session_id=`), an earlier payment by the same customer
+missing, Minilytics tries, in order: the return page (`?payment_id=` / `?session_id=` / `?checkout_id=`), an earlier payment by the same customer
 (renewals), an email you `identify()`'d, and finally checkout timing (used only when exactly one visitor clicked a Dodo or
 Stripe checkout link in the 3 hours before the payment). The Journey tab shows how each payment was matched, and **Try
 matching again** re-runs this for older payments.
@@ -257,6 +292,48 @@ curl -X POST https://YOUR-HOST/api/v1/payments -H "Authorization: Bearer ml_..."
   -d '{"transaction_id":"txn_1","amount":29.99,"currency":"USD","visitor_id":"<ml_vid cookie>","email":"jane@acme.com"}'
 ```
 
+## Import from DataFast or Plausible
+
+You can import historical analytics and revenue attribution into Minilytics from DataFast or Plausible export archives (`.zip`) or individual report `.csv` files.
+
+### From the Dashboard UI
+1. Open your site's **Settings & install**.
+2. Scroll to the **Import data** section.
+3. Drag and drop your `.zip` export or `.csv` files.
+4. Inspect the summary card (visitors, pageviews, detected date range, revenue).
+5. Click **Start Import**. The dashboard will insert batches in real time with progress tracking.
+
+### From the CLI (ideal for massive histories)
+```bash
+# Local development D1 database:
+npm run import:datafast -- --site <site-id> ./datafast-export.zip
+
+# Production Cloudflare D1 database:
+npm run import:datafast -- --site <site-id> --remote ./datafast-export.zip
+```
+
+## Use it from AI assistants (MCP)
+
+Minilytics is also an [MCP](https://modelcontextprotocol.io) server, so Claude, ChatGPT, Cursor and other AI tools can read your analytics and answer questions like *"Which sources made the most money this month?"*, *"Why did revenue drop this week?"* or *"Where do visitors drop off between /pricing and checkout?"*.
+
+In the dashboard click **✦ Connect AI** for copy-paste setup for each app. The server URL is:
+
+```
+https://YOUR-HOST/mcp
+```
+
+- **Claude (web/desktop)**: Settings → Connectors → *Add custom connector* → paste the URL → *Connect* → *Allow access*.
+- **ChatGPT**: Settings → Apps & Connectors → Advanced → turn on *Developer mode* → *Create* → paste the URL, OAuth.
+- **Claude Code**: `claude mcp add --transport http minilytics https://YOUR-HOST/mcp`, then `/mcp` → *Authenticate*.
+- **Cursor**: `{"mcpServers": {"minilytics": {"url": "https://YOUR-HOST/mcp"}}}` in `~/.cursor/mcp.json`.
+- **Anything else**: create a *personal token* under Connect AI and send `Authorization: Bearer mlp_...`.
+
+Apps connect with OAuth (dynamic client registration and PKCE). You sign in to Minilytics and approve access, nothing to copy. Access is **read-only**: nothing can be changed or deleted. Every connected app and token is listed under Connect AI and can be disconnected at any time.
+
+**Tools:** `list_sites`, `get_overview` (KPIs vs previous period + chart), `get_breakdown` (by source, channel, campaign, page, country, device, goal… sortable by revenue), `get_realtime`, `list_customers` (who paid and where they came from), `list_visitors`, `get_visitor` (one person's full journey), `list_funnels`, `get_funnel` (saved or ad-hoc steps). All take the same periods and filters as the dashboard.
+
+**Cost:** it runs inside the same Worker and D1 database, with no extra services. Results are capped (100 rows max) and each token is limited to 150 calls per 5 minutes, so a chat costs a handful of requests and stays well inside the free plan.
+
 ## Accuracy notes
 
 No analytics tool is 100% accurate. These are the main gaps and how this project handles them:
@@ -264,7 +341,7 @@ No analytics tool is 100% accurate. These are the main gaps and how this project
 - **Ad blockers** block some analytics domains. Proxy the script through your own domain (Settings shows a Next.js
   rewrite). Payments are always recorded by the webhook, even when the visitor's browser blocked tracking.
 - **Safari** keeps cookies set by JavaScript for at most 7 days. A Safari visitor who returns after more than a week counts as new. The
-  email fallback above recovers most of these payments.
+  email fallback above recovers most of these payments. Cookieless mode has no such cap, but counts a visitor as new every day.
 - **Bots** are filtered by user agent and the `navigator.webdriver` flag.
 - Revenue in a different currency than the site's is converted only when Dodo gives a settlement amount in the site's currency.
 
@@ -277,10 +354,14 @@ npm run build && npm run dev:api      # http://localhost:8787
 npm run dev:web                       # optional: hot-reloading dashboard on http://localhost:5173
 
 npm run seed                          # optional: 30 days of demo data ("ShipKit" site)
+npm run seed:bots                     # optional: synthetic crawler data (run after seed)
 npm test                              # unit tests
 npm run smoke                         # end-to-end test against the running dev server
+npm run smoke:bots                    # bot collection, filtering and isolation tests
 node scripts/smoke-hosted.mjs         # hosted-mode test (see the comment at the top for how to start it)
 ```
+
+See the [bot analytics guide](docs/bot-analytics.md) for live server-side tracking setup and local testing details.
 
 ## How it's built
 

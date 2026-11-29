@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BackButton } from '../components/BackButton';
+import { Code, CopyButton, CopyField } from '../components/Copy';
 import { navigate } from '../App';
 import { Favicon } from '../components/Icons';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
 import { buildAiPrompt } from '../lib/aiPrompt';
 import { api, type Site } from '../lib/api';
 import { fmtMoney } from '../lib/format';
+import { DatafastImport } from '../components/DatafastImport';
+import { POLAR_API_VERSION } from '../../shared/polar';
 
 const DOCS = 'https://github.com/surendrapandar/minilytics#';
 
@@ -27,47 +30,6 @@ function DocsLink({ anchor, children = 'Docs →' }: { anchor: string; children?
     <a className="shrink-0 text-sm font-medium text-stone-500 hover:text-ink" href={DOCS + anchor} target="_blank" rel="noreferrer">
       {children}
     </a>
-  );
-}
-
-const SMALL_BUTTON = 'rounded-md px-2 py-0.5 text-xs font-medium transition';
-
-function CopyButton({ text, label = 'Copy', className = '' }: { text: string; label?: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      className={className}
-      onClick={() => {
-        navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      }}
-    >
-      {copied ? '✓ Copied' : label}
-    </button>
-  );
-}
-
-/** A code block with a small header bar, so the copy button never covers the code. */
-function Code({ label, children }: { label?: string; children: string }) {
-  return (
-    <div className="overflow-hidden rounded-xl bg-stone-900">
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-1.5">
-        <span className="font-mono text-xs text-stone-400">{label}</span>
-        <CopyButton text={children} className={`${SMALL_BUTTON} text-stone-300 hover:bg-white/10 hover:text-white`} />
-      </div>
-      <code className="code rounded-none">{children}</code>
-    </div>
-  );
-}
-
-/** A single line to copy, e.g. a webhook URL. */
-function CopyField({ value }: { value: string }) {
-  return (
-    <div className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 py-1.5 pl-3 pr-1.5">
-      <code className="min-w-0 flex-1 truncate font-mono text-[13px]">{value}</code>
-      <CopyButton text={value} className={`${SMALL_BUTTON} border border-stone-200 bg-white hover:bg-stone-100`} />
-    </div>
   );
 }
 
@@ -119,6 +81,8 @@ export function Settings({ siteId }: { siteId: string }) {
         dodo_webhook_secret: s.dodo_webhook_secret ?? '',
         dodo_product_ids: s.dodo_product_ids ?? '',
         stripe_webhook_secret: s.stripe_webhook_secret ?? '',
+        polar_webhook_secret: s.polar_webhook_secret ?? '',
+        polar_product_ids: s.polar_product_ids ?? '',
       });
     });
   }, [siteId]);
@@ -128,6 +92,9 @@ export function Settings({ siteId }: { siteId: string }) {
     try {
       const s = await api<Site>(`/api/sites/${siteId}`, { method: 'PATCH', json: patch });
       setSite(s);
+      if ('polar_webhook_secret' in patch) {
+        setForm((current) => ({ ...current, polar_webhook_secret: s.polar_webhook_secret ?? '' }));
+      }
       setSaved(msg);
       setTimeout(() => setSaved(''), 2000);
     } catch (e) {
@@ -167,10 +134,20 @@ export function Settings({ siteId }: { siteId: string }) {
 // then: <script defer data-website-id="${site.id}" data-api="/stats/event" src="/stats/script.js"></script>`}</Code>
           </div>
         </details>
-        <p className="mt-3 text-sm text-stone-500">
-          Your own visits aren't counted from any browser you've opened this dashboard in. For other devices (like your phone), open{' '}
-          <code>{site.domain}/?ml_ignore=true</code> once.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-stone-500">
+          <a
+            href={`https://${site.domain}/?ml_ignore=true`}
+            target="_blank"
+            rel="noopener"
+            className="rounded-lg border border-stone-300 bg-surface px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50"
+          >
+            Stop tracking my visits on {site.domain}
+          </a>
+          <span>
+            Opens your site once and marks this browser, on any network. Do it on each browser and device you use (undo with{' '}
+            <code>?ml_ignore=false</code>).
+          </span>
+        </div>
       </Section>
 
       <Section title="2. Track goals" desc="Button clicks and key actions, shown in the Goals tab." docs="install-on-a-website">
@@ -182,7 +159,30 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
 
       <Revenue site={site} origin={origin} form={form} set={set} save={save} onKeyRotated={(api_key) => setSite({ ...site, api_key })} />
 
+      <Section title="Bot analytics" desc="Report crawler requests from your website’s backend. Browser tracking alone cannot observe most crawlers.">
+        <p className="mb-3 text-sm text-stone-500">Keep the API key on your server. Send the original request URL and user agent once per incoming request. Human user agents are ignored. Only the hostname and path are stored; query strings, IPs and raw user agents are not stored.</p>
+        <Code>{`await fetch('${origin}/api/v1/bots', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer YOUR_SITE_API_KEY',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    url: request.url,
+    user_agent: request.headers.get('user-agent') || '',
+  }),
+});`}</Code>
+        <p className="mt-3 text-sm text-stone-500">Use the site API key under Connect payments → Other / API above. Run this in your backend’s supported background-task mechanism so reporting does not delay page responses. Bot identities are inferred from user agents and can be spoofed.</p>
+      </Section>
+
       <LinkBuilder domain={site.domain} />
+
+      <Section
+        title="Import data"
+        desc="Import historical visitors, pageviews, sources, and revenue from DataFast or Plausible CSV / ZIP exports."
+      >
+        <DatafastImport site={site} onSuccess={() => setSaved('Data imported!')} />
+      </Section>
 
       <Section title="General">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -209,7 +209,7 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
       </Section>
 
       {(saved || error) && (
-        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 rounded-xl px-4 py-2 text-sm text-white shadow-lg ${error ? 'bg-red-600' : 'bg-ink'}`}>
+        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 rounded-xl px-4 py-2 text-sm shadow-lg ${error ? 'bg-red-600 text-white' : 'bg-ink text-paper'}`}>
           {error || saved}
         </div>
       )}
@@ -230,7 +230,7 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
   );
 }
 
-type Provider = 'dodo' | 'stripe' | 'api';
+type Provider = 'dodo' | 'stripe' | 'polar' | 'api';
 
 interface RevenueProps {
   site: Site;
@@ -244,15 +244,20 @@ interface RevenueProps {
 /** Revenue attribution: pick the payment provider, see only its setup. */
 function Revenue(props: RevenueProps) {
   const { site } = props;
-  const [provider, setProvider] = useState<Provider>(site.stripe_webhook_secret && !site.dodo_webhook_secret ? 'stripe' : 'dodo');
+  const [provider, setProvider] = useState<Provider>(() => {
+    if (site.dodo_webhook_secret) return 'dodo';
+    if (site.stripe_webhook_secret) return 'stripe';
+    return site.polar_webhook_secret ? 'polar' : 'dodo';
+  });
   const tabs: { id: Provider; label: string; icon: ReactNode; connected?: boolean }[] = [
     { id: 'dodo', label: 'Dodo Payments', icon: <Favicon domain="dodopayments.com" size={18} />, connected: !!site.dodo_webhook_secret },
     { id: 'stripe', label: 'Stripe', icon: <Favicon domain="stripe.com" size={18} />, connected: !!site.stripe_webhook_secret },
+    { id: 'polar', label: 'Polar', icon: <Favicon domain="polar.sh" size={18} />, connected: !!site.polar_webhook_secret },
     { id: 'api', label: 'Other / API', icon: <span className="font-mono text-xs text-stone-500">{'{ }'}</span> },
   ];
   return (
     <Section title="3. Connect payments" desc="Each payment is linked to the visitor who paid and the source that brought them.">
-      <div className="mb-5 grid grid-cols-3 gap-2">
+      <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -269,6 +274,7 @@ function Revenue(props: RevenueProps) {
       </div>
       {provider === 'dodo' && <DodoSetup {...props} />}
       {provider === 'stripe' && <StripeSetup {...props} />}
+      {provider === 'polar' && <PolarSetup key={site.id} {...props} />}
       {provider === 'api' && <ApiSetup {...props} />}
     </Section>
   );
@@ -428,6 +434,94 @@ await stripe.checkout.sessions.create({
   );
 }
 
+function PolarSetup({ site, origin, form, set, save }: RevenueProps) {
+  const [token, setToken] = useState('');
+  const [sandbox, setSandbox] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [importError, setImportError] = useState('');
+  const successUrl = `https://${site.domain}/thanks?checkout_id={CHECKOUT_ID}`;
+
+  async function importOrders() {
+    setImporting(true);
+    setImportError('');
+    let page: number | null = 1;
+    let processed = 0;
+    try {
+      while (page !== null) {
+        setProgress(`Importing page ${page} · ${processed} eligible orders processed`);
+        const result: { processed: number; nextPage: number | null } = await api(`/api/sites/${site.id}/import/polar`, {
+          method: 'POST', json: { token: token.trim(), page, sandbox },
+        });
+        processed += result.processed;
+        page = result.nextPage;
+      }
+      setProgress(`Import complete · ${processed} eligible orders processed`);
+      setToken('');
+    } catch (e) {
+      setProgress(`${processed} eligible orders processed`);
+      setImportError((e as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  return (
+    <>
+      <Steps>
+        <Step n={1} title={<>In Polar → <b>Settings → Webhooks</b>, add a Raw endpoint. Select API version <code>{POLAR_API_VERSION}</code> and subscribe to <code>order.paid</code> and <code>order.refunded</code>.</>}>
+          <CopyField value={`${origin}/api/webhooks/polar/${site.id}`} />
+        </Step>
+        <Step n={2} title="Connect this site to Polar.">
+          <label className="block text-sm font-medium" htmlFor="polar-products">Product IDs</label>
+          <p className="text-stone-500">If this Polar organization sells for multiple sites, enter the product IDs that belong to {site.name}. A blank list accepts all products.</p>
+          <input id="polar-products" className="input font-mono" value={form.polar_product_ids ?? ''}
+            onChange={(e) => set({ polar_product_ids: e.target.value })} />
+          <p>Paste the webhook signing secret and save.</p>
+          <SecretField
+            value={form.polar_webhook_secret ?? ''}
+            configured={!!site.polar_webhook_secret}
+            onChange={(v) => set({ polar_webhook_secret: v })}
+            onSave={() => save({ polar_webhook_secret: form.polar_webhook_secret ?? '', polar_product_ids: form.polar_product_ids ?? '' }, 'Polar settings saved')}
+          />
+        </Step>
+        <Step n={3} title="Link orders to the visits that led to them.">
+          <p>Minilytics tags Polar Checkout Links automatically on pages that load the tracker. For server-created checkouts, pass the attribution cookies in the checkout metadata.</p>
+          <Code label="checkout.ts">{`const jar = await cookies(); // next/headers
+
+await polar.checkouts.create({
+  products: ['YOUR_POLAR_PRODUCT_ID'],
+  metadata: {
+    ml_visitor_id: jar.get('ml_vid')?.value ?? '',
+    ml_session_id: jar.get('ml_sid')?.value ?? '',
+  },
+  successUrl: '${successUrl}',
+});`}</Code>
+          <p className="text-stone-500">For either checkout type, send customers to this success URL with the tracker installed as a fallback.</p>
+          <CopyField value={successUrl} />
+        </Step>
+      </Steps>
+      <details className="mt-5 border-t border-stone-100 pt-4 text-sm">
+        <summary className="cursor-pointer font-medium text-stone-600">Import past Polar orders</summary>
+        <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); void importOrders(); }}>
+          <p className="text-stone-500">Use an organization access token with <code>orders:read</code>. Minilytics uses it for this import and merges orders it already has.</p>
+          <label className="block" htmlFor="polar-import-token">Polar access token</label>
+          <input id="polar-import-token" className="input font-mono" type="password" autoComplete="off" value={token}
+            onChange={(e) => setToken(e.target.value)} disabled={importing} required />
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.target.checked)} disabled={importing} />
+            Use Polar Sandbox
+          </label>
+          <button className="btn-dark" disabled={importing || !token.trim()}>{importing ? 'Importing…' : 'Import orders'}</button>
+          {progress && <p role="status" className="text-stone-500">{progress}</p>}
+          {importError && <p role="alert" className="text-red-600">{importError}</p>}
+        </form>
+      </details>
+      <ProviderFooter anchor="polar" note="Orders without a visitor match still count toward site revenue." />
+    </>
+  );
+}
+
 function ApiSetup({ site, origin, onKeyRotated }: RevenueProps) {
   return (
     <>
@@ -473,7 +567,7 @@ function AiSetup({ site, origin }: { site: Site; origin: string }) {
   const [open, setOpen] = useState(false);
   const prompt = buildAiPrompt(site, origin);
   return (
-    <section className="card border-violet-200 bg-gradient-to-br from-violet-50 to-white p-6">
+    <section className="card border-violet-200 bg-gradient-to-br from-violet-50 to-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">✨ Set up with AI</h2>
