@@ -4,6 +4,13 @@ Revenue-first web analytics for your own websites, inspired by DataFast. It show
 tweet, article, Google page or AI assistant), what they did, and **which source made you money**. It runs on
 Cloudflare's free plan.
 
+Built by [Surendra Pandar](https://x.com/surendra_pandar). Say hi, share what you build with it, or follow along as it grows:
+
+<p>
+  <a href="https://x.com/surendra_pandar"><img src="https://img.shields.io/badge/Follow-%40surendra__pandar-000000?style=flat&logo=x&logoColor=white" alt="Follow @surendra_pandar on X"></a>
+  <a href="https://www.linkedin.com/in/surendrapandar"><img src="https://img.shields.io/badge/Connect-LinkedIn-0A66C2?style=flat&logo=linkedin&logoColor=white" alt="Connect on LinkedIn"></a>
+</p>
+
 ![Dashboard](docs/dashboard.png)
 
 ## Sponsors
@@ -384,6 +391,8 @@ See the [bot analytics guide](docs/bot-analytics.md) for live server-side tracki
 ## Contributing
 
 Issues and pull requests are welcome. Before opening a PR, run `npm run typecheck && npm test`.
+
+Questions, ideas or feedback? Reach me on [X (@surendra_pandar)](https://x.com/surendra_pandar) or [LinkedIn](https://www.linkedin.com/in/surendrapandar).
 
 ## License
 
