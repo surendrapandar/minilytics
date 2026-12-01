@@ -9,6 +9,7 @@ import { VisitorModal } from '../components/VisitorModal';
 import { qs, type Overview, type Site } from '../lib/api';
 import { DashContext, type Dash } from '../lib/context';
 import { fmtMoney } from '../lib/format';
+import { usePref } from '../lib/prefs';
 import { useApi } from '../lib/useApi';
 import { useQueryState } from '../lib/useQueryState';
 
@@ -70,7 +71,13 @@ export function Dashboard({ siteId }: { siteId: string }) {
       root.style.overflowAnchor = '';
     };
   }, [hasSite]);
-  const { data: overview, loading } = useApi<Overview>(site ? `/api/sites/${siteId}/overview?${qs(q)}` : null, reloadKey);
+  // The previous-period line costs an extra query, so it's only asked for while it's shown.
+  const [compare, setCompare] = usePref('ml_chart_compare', false);
+  const [chartKey, setChartKey] = useState(0);
+  const { data: overview, loading } = useApi<Overview>(
+    site ? `/api/sites/${siteId}/overview?${qs(q, compare ? { compare: 1 } : {})}` : null,
+    reloadKey + chartKey,
+  );
 
   const addFilter = useCallback((key: string, value: string) => update({ filters: { ...q.filters, [key]: value } }), [q.filters, update]);
   const removeFilter = (key: string) => {
@@ -144,7 +151,13 @@ export function Dashboard({ siteId }: { siteId: string }) {
         </div>
 
         <div className="mt-5">
-          <OverviewCard data={overview} onLive={() => setLive(true)} />
+          <OverviewCard
+            data={overview}
+            onLive={() => setLive(true)}
+            compare={compare}
+            setCompare={setCompare}
+            onChanged={() => setChartKey((k) => k + 1)}
+          />
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-2">

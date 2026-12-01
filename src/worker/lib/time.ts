@@ -29,7 +29,7 @@ export function startOfDay(at: number, tz: string): number {
 }
 
 /** Parse YYYY-MM-DD as midnight in the site's timezone. */
-function parseDay(s: string, tz: string): number | null {
+export function parseDay(s: string, tz: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return null;
   const utc = Date.UTC(+m[1], +m[2] - 1, +m[3]);

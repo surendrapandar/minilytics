@@ -16,6 +16,8 @@ import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, 
 import { handleClearDatafastImport, handleImportBatch } from './importer';
 import { handlePolarImport, handlePolarWebhook } from './polar';
 import { polarId } from '../shared/polar';
+import { NOTE_ICONS } from '../shared/noteIcons';
+import { parseDay } from './lib/time';
 
 import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 
@@ -303,7 +305,7 @@ app.delete('/api/sites/:id', async (c) => {
   const id = c.get('site').id;
   await c.env.DB.batch(
     // Everything stored for the site, including crawler requests and payment routing records.
-    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'bot_hits'].map((t) =>
+    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'bot_hits', 'chart_notes'].map((t) =>
       c.env.DB.prepare(`DELETE FROM ${t} WHERE site_id = ?`).bind(id),
     ).concat(c.env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id)),
   );
@@ -323,7 +325,7 @@ app.delete('/api/sites/:id/import/datafast', handleClearDatafastImport);
 app.get('/api/sites/:id/overview', async (c) => {
   // Payments recorded before conversion existed, or while exchange rates were unreachable.
   await convertForeignPayments(c.env.DB, c.get('site')).catch(() => 0);
-  return c.json(await overview(makeCtx(c)));
+  return c.json(await overview(makeCtx(c), { compare: c.req.query('compare') === '1' }));
 });
 
 app.get('/api/sites/:id/breakdown', async (c) => {
@@ -357,6 +359,40 @@ app.get('/api/sites/:id/visitors', async (c) => c.json(await visitors(makeCtx(c)
 app.get('/api/sites/:id/visitors/:vid', async (c) =>
   c.json(await visitorProfile(c.env.DB, c.get('site'), c.req.param('vid'))),
 );
+
+// Notes pinned to the overview chart. They come back with the overview, so only writes live here.
+app.post('/api/sites/:id/notes', async (c) => {
+  const b = await c.req
+    .json<{ date?: string; time?: string; text?: string; icon?: string | null; url?: string | null }>()
+    .catch(() => ({}) as { date?: string; time?: string; text?: string; icon?: string | null; url?: string | null });
+  const site = c.get('site');
+  const text = typeof b.text === 'string' ? b.text.trim().slice(0, 280) : '';
+  const day = typeof b.date === 'string' ? parseDay(b.date, site.timezone) : null;
+  if (!text || day === null) return c.json({ error: 'A note needs a date and some text' }, 400);
+  const t = typeof b.time === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(b.time) : null;
+  const ts = day + (t ? (+t[1] * 60 + +t[2]) * 60_000 : 0);
+  const icon = typeof b.icon === 'string' && Object.hasOwn(NOTE_ICONS, b.icon) ? b.icon : null;
+  let url: string | null = null;
+  if (typeof b.url === 'string' && b.url.trim()) {
+    try {
+      const u = new URL(b.url.trim());
+      if (u.protocol === 'https:' || u.protocol === 'http:') url = u.toString().slice(0, 500);
+    } catch {}
+    if (!url) return c.json({ error: 'The link must be a full http(s) URL' }, 400);
+  }
+  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM chart_notes WHERE site_id = ?').bind(site.id).first<{ n: number }>();
+  if ((count?.n ?? 0) >= 2000) return c.json({ error: 'This site already has 2000 notes. Delete some first.' }, 400);
+  const id = randomId(8);
+  await c.env.DB.prepare('INSERT INTO chart_notes (id, site_id, ts, text, icon, url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, site.id, ts, text, icon, url, Date.now())
+    .run();
+  return c.json({ id, ts, text, icon, url });
+});
+
+app.delete('/api/sites/:id/notes/:nid', async (c) => {
+  await c.env.DB.prepare('DELETE FROM chart_notes WHERE id = ? AND site_id = ?').bind(c.req.param('nid'), c.get('site').id).run();
+  return c.json({ ok: true });
+});
 
 app.get('/api/sites/:id/funnels', async (c) => {
   const res = await c.env.DB.prepare('SELECT * FROM funnels WHERE site_id = ? ORDER BY created_at').bind(c.get('site').id).all();
