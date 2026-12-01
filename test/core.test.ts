@@ -4,7 +4,7 @@ import { classify } from '../src/shared/sources';
 import { parseTiers, planInfo } from '../src/worker/billing';
 import { belongsTo, normalizePath } from '../src/worker/collect';
 import type { Env } from '../src/worker/env';
-import { verifyStandardWebhook, verifyStripeWebhook } from '../src/worker/lib/crypto';
+import { passwordsMatch, verifyStandardWebhook, verifyStripeWebhook } from '../src/worker/lib/crypto';
 import { bucketLabels, granularitiesForSpan, resolveRange, startOfDay, tzOffset } from '../src/worker/lib/time';
 import { isBot, parseUA } from '../src/worker/lib/ua';
 
@@ -97,6 +97,27 @@ describe('time ranges', () => {
     expect(resolveRange({ period: '7d', granularity: 'week' }, 'UTC', 0, now).granularity).toBe('day');
     expect(resolveRange({ period: '30d', granularity: 'month' }, 'UTC', 0, now).granularity).toBe('day');
   });
+  it('last 24h includes the bucket for the current, still-open hour', () => {
+    // `now` is mid-hour (12:00 here lands exactly on the hour, so push it to :34 to force the point).
+    const mid = now + 34 * 60_000; // 23 Oct 2026 12:34 UTC
+    const r = resolveRange({ period: '24h' }, 'UTC', 0, mid);
+    const labels = bucketLabels(r, 0);
+    expect(labels.at(-1)).toBe('2026-10-23T12:00');
+  });
+  it('still excludes the next bucket when `to` lands exactly on a boundary', () => {
+    const r = resolveRange({ period: 'yesterday' }, 'UTC', 0, now);
+    const labels = bucketLabels(r, 0);
+    expect(labels).toHaveLength(24);
+    expect(labels.at(-1)).toBe('2026-10-22T23:00');
+  });
+});
+
+describe('password comparison', () => {
+  it('matches equal passwords and rejects different ones, any length', async () => {
+    expect(await passwordsMatch('correct-horse-battery', 'correct-horse-battery')).toBe(true);
+    expect(await passwordsMatch('short', 'a-lot-longer-than-that')).toBe(false);
+    expect(await passwordsMatch('', '')).toBe(true);
+  });
 });
 
 describe('Standard Webhooks (Dodo)', () => {
@@ -112,6 +133,13 @@ describe('Standard Webhooks (Dodo)', () => {
   it('rejects tampering and stale timestamps', async () => {
     expect(await verifyStandardWebhook(secret, { id: 'msg_1', timestamp: ts, signature: `v1,${sig}` }, body + ' ')).toBe(false);
     expect(await verifyStandardWebhook(secret, { id: 'msg_1', timestamp: String(Number(ts) - 3600), signature: `v1,${sig}` }, body)).toBe(false);
+  });
+  it('uses the complete Polar legacy secret and only accepts version 1 signatures', async () => {
+    const legacySignature = createHmac('sha256', secret).update(`msg_1.${ts}.${body}`).digest('base64');
+    const headers = { id: 'msg_1', timestamp: ts, signature: `v1,${legacySignature}` };
+    expect(await verifyStandardWebhook(secret, headers, body)).toBe(false);
+    expect(await verifyStandardWebhook(secret, headers, body, Date.now(), true)).toBe(true);
+    expect(await verifyStandardWebhook(secret, { ...headers, signature: `v2,${legacySignature}` }, body, Date.now(), true)).toBe(false);
   });
 });
 

@@ -1,5 +1,18 @@
 import type { Site } from './api';
 
+/** Server-side crawler reporting. Only bot-looking user agents are sent, so human traffic costs no requests. */
+export const BOT_SNIPPET = (origin: string) => `const ua = request.headers.get('user-agent') || '';
+if (process.env.MINILYTICS_API_KEY && /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|discord|chatgpt-user|claude-user|perplexity|bytespider/i.test(ua)) {
+  fetch('${origin}/api/v1/bots', {
+    method: 'POST',
+    headers: {
+      'Authorization': \`Bearer \${process.env.MINILYTICS_API_KEY}\`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ url: request.url, user_agent: ua }),
+  }).catch(() => {});
+}`;
+
 /**
  * A copy-paste prompt for the site owner's coding AI (Claude Code, Cursor, Copilot…),
  * filled with this site's real values so the AI can install tracking and revenue attribution itself.
@@ -23,9 +36,9 @@ export function buildAiPrompt(site: Site, origin: string): string {
 - Keep the exact attributes. Load it once only. Single-page-app navigation is tracked automatically; do not add manual pageview calls.
 - If the project has a Content-Security-Policy, allow ${origin} in script-src and connect-src.
 
-## Task 2 — Revenue attribution with Dodo Payments or Stripe (most important)
-The script stores two first-party cookies: \`ml_vid\` (visitor id) and \`ml_sid\` (session id). Every Dodo or Stripe payment must carry them as metadata so Minilytics knows which visitor (and therefore which tweet / article / Google page) made the money.
-- Search the codebase for payment code. Dodo: "dodopayments", "DodoPayments", "checkoutSessions.create", "payments.create", "subscriptions.create", "checkout.dodopayments.com", "/buy/". Stripe: "stripe", "checkout.sessions.create", "buy.stripe.com".
+## Task 2 — Revenue attribution with Dodo Payments, Stripe or Polar
+The script stores two first-party cookies: \`ml_vid\` (visitor id) and \`ml_sid\` (session id). Pass them to checkout so Minilytics can credit the visit that led to a payment.
+- Search the codebase for payment code. Dodo: "dodopayments", "DodoPayments", "checkoutSessions.create", "payments.create", "subscriptions.create", "checkout.dodopayments.com", "/buy/". Stripe: "stripe", "checkout.sessions.create", "buy.stripe.com". Polar: "@polar-sh/sdk", "polar.checkouts.create", "buy.polar.sh".
 - Where a checkout/payment/subscription is created on the SERVER, read the cookies from the incoming request and MERGE them into the existing metadata (never drop existing metadata keys):
     metadata: { ...existingMetadata, ml_visitor_id: <cookie ml_vid> ?? '', ml_session_id: <cookie ml_sid> ?? '' }
   Next.js App Router example: const jar = await cookies(); jar.get('ml_vid')?.value
@@ -33,7 +46,8 @@ The script stores two first-party cookies: \`ml_vid\` (visitor id) and \`ml_sid\
 - Static Dodo payment links (<a href="https://checkout.dodopayments.com/buy/...">) need no change — the script adds metadata to them automatically on click. But if code redirects to a payment link with JavaScript (window.location = ...), append the params yourself: ?metadata_ml_visitor_id=<id>&metadata_ml_session_id=<id> using window.minilytics.attribution().
 - Make sure every checkout has a return/redirect URL on this site (e.g. return_url: 'https://${site.domain}/thanks' for checkout sessions, or ?redirect_url=... on payment links), and that page loads the Minilytics script. Dodo appends ?payment_id=... (or ?subscription_id=...) to it, and Minilytics uses that to link the payment to the visitor even if metadata is lost. Keep those query params on the URL (don't strip them before the page loads).
 - Stripe Checkout: put the same two keys in the session's metadata, and make success_url a page on this site ending in ?session_id={CHECKOUT_SESSION_ID} (Stripe fills it in; Minilytics uses it to match the payment). Stripe Payment Links (buy.stripe.com) need no change — the script sets client_reference_id on click, unless the code already sets its own.
-- Do NOT touch payment webhooks in this codebase for Minilytics. I connect them myself in the provider's dashboard (Dodo: ${origin}/api/webhooks/dodo/${site.id}, Stripe: ${origin}/api/webhooks/stripe/${site.id}).
+- Polar Checkout Sessions: include the two metadata keys and set the success URL to https://${site.domain}/thanks?checkout_id={CHECKOUT_ID}. The tracker sets reference_id for Polar Checkout Links unless a merchant reference is present.
+- I connect the webhook in the provider's dashboard (Dodo: ${origin}/api/webhooks/dodo/${site.id}, Stripe: ${origin}/api/webhooks/stripe/${site.id}, Polar: ${origin}/api/webhooks/polar/${site.id}).
 
 ## Task 3 — Identify logged-in users
 Right after a successful login/signup (and on app load when a user session exists), call:
@@ -45,6 +59,18 @@ Add data attributes to the most important calls-to-action (no JS needed), using 
   <button data-ml-goal="signup_click">  ·  data-ml-goal="start_trial"  ·  data-ml-goal="pricing_cta"  ·  data-ml-goal="checkout_click"
 Optional details: data-ml-goal-plan="pro". From code: window.minilytics?.('goal', 'signup_completed', { plan: 'pro' }).
 Track at least: the main signup/get-started button(s), pricing-page plan buttons, and the checkout/buy button. Also fire window.minilytics?.('goal', 'signup_completed') after a successful signup.
+
+## Task 5 — Report crawler visits (bot analytics)
+Most crawlers (Googlebot, GPTBot, ClaudeBot, ChatGPT-User, Perplexity…) don't run JavaScript, so the script above can't see them. The backend must report them.
+- Find where every incoming page request passes through the server: Next.js middleware.ts, Express/Fastify/Hono middleware, a Cloudflare Worker fetch handler, SvelteKit hooks.server, Nuxt/Remix/Astro server middleware, etc. Add the snippet below there, adapted to the framework (use the real request URL and user-agent header).
+- It must not delay the response: don't await it. On edge/serverless runtimes wrap it in the platform's waitUntil (Next.js middleware: event.waitUntil(...) or after(); Cloudflare: ctx.waitUntil(...)).
+- Read the key from the environment variable MINILYTICS_API_KEY. Never hardcode it and never send it to the browser. Add MINILYTICS_API_KEY= to .env.example (empty) if the project has one. Do nothing when the variable is missing.
+- Keep the user-agent check: it skips human visitors so they cost no extra requests.
+- If this site is fully static with no server or middleware of its own, skip this task and tell me.
+
+\`\`\`
+${BOT_SNIPPET(origin)}
+\`\`\`
 
 ## TypeScript
 If the project uses TypeScript, add a global declaration so calls type-check:
@@ -60,5 +86,6 @@ Always call it with optional chaining (window.minilytics?.(...)) so pages never 
 1. A list of every file you changed and why.
 2. Which checkout/payment code paths now send ml_visitor_id / ml_session_id (and any you could not find or were unsure about).
 3. Which goals you added and where.
-4. How I can verify: open the site, in DevTools → Network a POST to ${origin}/api/event returns 202, and the visit appears in my Minilytics dashboard within seconds.`;
+4. Where you added crawler reporting (Task 5), or why you couldn't. Remind me to copy the API key from Minilytics → Settings & install → Bot analytics and set it as MINILYTICS_API_KEY in my server environment (local .env and production), then redeploy.
+5. How I can verify: open the site, in DevTools → Network a POST to ${origin}/api/event returns 202, and the visit appears in my Minilytics dashboard within seconds.`;
 }

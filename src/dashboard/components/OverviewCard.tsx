@@ -1,6 +1,10 @@
 import { usePref } from '../lib/prefs';
-import { Area, Bar, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { Kpis, Overview } from '../lib/api';
+import { useMemo, useState } from 'react';
+import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { persona } from '../../shared/names';
+import type { ChartNote, Kpis, Overview, SeriesPoint } from '../lib/api';
+import { NoteIcon, NotesModal } from './ChartNotes';
+import { Avatar } from './Icons';
 import { useDash } from '../lib/context';
 import { bucketLabel, fmtDuration, fmtNumber, fmtPct } from '../lib/format';
 
@@ -19,8 +23,25 @@ function Change({ cur, prev, invert = false }: { cur: number; prev: number; inve
   );
 }
 
-export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: () => void }) {
-  const { money } = useDash();
+export function OverviewCard({
+  data,
+  onLive,
+  compare,
+  setCompare,
+  onChanged,
+}: {
+  data: Overview | null;
+  onLive: () => void;
+  compare: boolean;
+  setCompare: (on: boolean) => void;
+  /** Notes were added or removed; reload the overview. */
+  onChanged: () => void;
+}) {
+  const { money, openVisitor } = useDash();
+  const [noteFor, setNoteFor] = useState<{ bucket: string | null } | null>(null);
+  const points = data?.series.length ?? 0;
+  const customerDot = useMemo(() => makeCustomerDot(points > 45 ? 18 : 24, openVisitor), [points, openVisitor]);
+  const hasNotes = !!data?.series.some((p) => p.notes.length);
   const [hidden, setHidden] = usePref<Record<Metric, boolean>>('ml_chart_hidden', { visitors: false, revenue: false });
   const c = data?.current;
   const p = data?.previous;
@@ -39,113 +60,266 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
   const g = data?.range.granularity ?? 'day';
 
   return (
-    <div className="card overflow-hidden">
-      <div className="grid grid-cols-2 border-b border-stone-100 sm:grid-cols-4 lg:grid-cols-7">
+    <div className="card overflow-hidden border border-zinc-200/80 shadow-sm">
+      <div className="grid grid-cols-2 divide-y divide-zinc-100 border-b border-zinc-100 sm:grid-cols-4 sm:divide-y-0 lg:grid-cols-7 lg:divide-x lg:divide-zinc-100">
         {kpis.map((k) => (
           <button
             key={k.key}
-            className={`border-stone-100 px-5 py-4 text-left lg:border-r ${k.metric ? 'hover:bg-stone-50' : 'cursor-default'}`}
+            className={`p-4 text-left transition-colors ${k.metric ? 'hover:bg-zinc-50/80' : 'cursor-default'}`}
             onClick={() => k.metric && setHidden((h) => ({ ...h, [k.metric!]: !h[k.metric!] }))}
             title={k.metric ? 'Show/hide on chart' : undefined}
           >
-            <div className="flex items-center gap-1.5 text-sm text-stone-500">
-              {k.dot && <span className={`h-2.5 w-2.5 rounded-sm ${k.dot} ${hidden[k.metric!] ? 'opacity-25' : ''}`} />}
+            <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+              {k.dot && <span className={`h-2 w-2 rounded-full ${k.dot} ${hidden[k.metric!] ? 'opacity-25' : ''}`} />}
               {k.label}
             </div>
-            <div className="mt-1 text-[28px] font-semibold leading-tight tracking-tight">{k.value}</div>
-            <Change cur={c![k.key as keyof Kpis]} prev={p![k.key as keyof Kpis]} invert={k.invert} />
+            <div className="mt-1 text-2xl font-bold tracking-tight text-zinc-900">{k.value}</div>
+            <div className="mt-0.5">
+              <Change cur={c![k.key as keyof Kpis]} prev={p![k.key as keyof Kpis]} invert={k.invert} />
+            </div>
           </button>
         ))}
         {data && (
-          <button className="px-5 py-4 text-left hover:bg-stone-50" onClick={onLive} title="Open the live map (M)">
-            <div className="flex items-center gap-1.5 text-sm text-stone-500">
-              Online <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
+          <button className="p-4 text-left transition-colors hover:bg-zinc-50/80" onClick={onLive} title="Open the live map (M)">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+              Online <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
             </div>
-            <div className="mt-1 text-[28px] font-semibold leading-tight">{data.online}</div>
-            <div className="text-xs text-stone-400">View on map →</div>
+            <div className="mt-1 text-2xl font-bold tracking-tight text-zinc-900">{data.online}</div>
+            <div className="mt-0.5 text-xs font-medium text-indigo-600">View map →</div>
           </button>
         )}
-        {!data && <div className="col-span-full h-[98px] animate-pulse bg-stone-50" />}
+        {!data && <div className="col-span-full h-[98px] animate-pulse bg-zinc-50" />}
       </div>
 
-      <div className="h-[340px] px-2 pb-3 pt-6 sm:px-4">
+      <div className="flex items-center justify-end gap-2 px-4 pt-4">
+        <button className="btn" onClick={() => setNoteFor({ bucket: null })} disabled={!data} title="Pin a note to a date on the chart">
+          + Note
+        </button>
+        <button
+          className={`btn ${compare ? 'border-zinc-400 text-zinc-900' : ''}`}
+          onClick={() => setCompare(!compare)}
+          aria-pressed={compare}
+          title="Show the previous period as a dashed line"
+        >
+          <svg width="16" height="2" aria-hidden>
+            <line x1="0" y1="1" x2="16" y2="1" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2" />
+          </svg>
+          Previous period
+        </button>
+      </div>
+
+      <div className="h-[360px] px-2 pb-3 pt-2 sm:px-4">
         {data && (
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={data.series} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
+            <ComposedChart data={data.series} margin={{ top: hasNotes ? 36 : 14, right: 5, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="vis" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#8dbdf0" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="#8dbdf0" stopOpacity={0.02} />
+                  <stop offset="0%" stopColor="#6366f1" stopOpacity={0.25} />
+                  <stop offset="100%" stopColor="#6366f1" stopOpacity={0.0} />
                 </linearGradient>
+                <clipPath id="ml-avatar-clip" clipPathUnits="objectBoundingBox">
+                  <circle cx="0.5" cy="0.5" r="0.5" />
+                </clipPath>
               </defs>
-              <CartesianGrid vertical={false} stroke="rgb(var(--chart-grid))" strokeDasharray="4 4" />
+              <CartesianGrid vertical={false} stroke="rgb(var(--zinc-100))" strokeDasharray="3 3" />
               <XAxis
                 dataKey="bucket"
                 tickFormatter={(b) => bucketLabel(b, g)}
-                tick={{ fill: 'rgb(var(--stone-400))', fontSize: 12 }}
+                tick={{ fill: 'rgb(var(--zinc-500))', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
-                minTickGap={24}
+                minTickGap={28}
               />
               <YAxis
                 yAxisId="v"
-                tick={{ fill: 'rgb(var(--stone-400))', fontSize: 12 }}
+                tick={{ fill: 'rgb(var(--zinc-500))', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
-                width={44}
+                width={40}
                 allowDecimals={false}
                 tickFormatter={(v) => fmtNumber(v)}
               />
               <YAxis
                 yAxisId="r"
                 orientation="right"
-                tick={{ fill: 'rgb(var(--stone-400))', fontSize: 12 }}
+                tick={{ fill: 'rgb(var(--zinc-500))', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
-                width={56}
+                width={50}
                 tickFormatter={(v) => money(v, true)}
                 hide={hidden.revenue}
                 // Headroom keeps revenue bars in the lower part of the chart, under the visitors line.
                 domain={[0, (max: number) => Math.max(1, Math.ceil(max * 1.6))]}
               />
               <Tooltip
-                cursor={{ fill: 'rgb(var(--ink) / 0.04)' }}
+                cursor={{ fill: 'rgba(99, 102, 241, 0.04)' }}
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
-                  const d = payload[0].payload as Overview['series'][0];
+                  const d = payload[0].payload as SeriesPoint;
                   return (
-                    <div className="card min-w-[180px] px-4 py-3 text-sm">
-                      <div className="mb-2 font-medium">{bucketLabel(d.bucket, g, true)}</div>
-                      <Row color="bg-visitors" label="Visitors" value={fmtNumber(d.visitors)} />
-                      <Row color="bg-stone-300" label="Pageviews" value={fmtNumber(d.pageviews)} />
-                      <Row color="bg-revenue" label="Revenue" value={money(d.revenue)} />
-                      {d.payments > 0 && <Row color="bg-revenueSoft" label="Payments" value={String(d.payments)} />}
+                    <div className="card min-w-[200px] max-w-[280px] border border-zinc-200 bg-surface/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur">
+                      <div className="mb-2 font-semibold text-zinc-900">{bucketLabel(d.bucket, g, true)}</div>
+                      <Row color="bg-indigo-500" label="Visitors" value={fmtNumber(d.visitors)} />
+                      {compare && d.prevVisitors != null && (
+                        <Row
+                          color="bg-zinc-400"
+                          label={d.prevBucket ? `Visitors (${bucketLabel(d.prevBucket, g, true)})` : 'Previous'}
+                          value={fmtNumber(d.prevVisitors)}
+                        />
+                      )}
+                      <Row color="bg-zinc-300" label="Pageviews" value={fmtNumber(d.pageviews)} />
+                      <Row color="bg-emerald-500" label="Revenue" value={money(d.revenue)} />
+                      {d.payments > 0 && <Row color="bg-emerald-200" label="Payments" value={String(d.payments)} />}
+                      {d.customers.length > 0 && (
+                        <div className="mt-2 space-y-1 border-t border-zinc-100 pt-2">
+                          {d.customers.map((cu) => (
+                            <div key={cu.id} className="flex items-center gap-2">
+                              <Avatar id={cu.id} size={18} />
+                              <span className="min-w-0 flex-1 truncate text-zinc-700">{cu.name ?? persona(cu.id).name}</span>
+                              <span className="font-medium text-emerald-600">{money(cu.amount)}</span>
+                            </div>
+                          ))}
+                          {d.customerCount > d.customers.length && (
+                            <div className="text-zinc-400">+{d.customerCount - d.customers.length} more</div>
+                          )}
+                        </div>
+                      )}
+                      {d.notes.length > 0 && (
+                        <div className="mt-2 space-y-1 border-t border-zinc-100 pt-2">
+                          {d.notes.map((n) => (
+                            <div key={n.id} className="flex items-start gap-2">
+                              <NoteIcon icon={n.icon} size={14} />
+                              <span className="min-w-0 flex-1 break-words text-zinc-700">{n.text}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 }}
               />
               {!hidden.revenue && (
-                <Bar yAxisId="r" dataKey="revenue" fill="#e07b5f" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+                <Bar yAxisId="r" dataKey="revenue" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+              )}
+              {compare && (
+                <Line
+                  yAxisId="v"
+                  type="monotone"
+                  dataKey="prevVisitors"
+                  stroke="rgb(var(--zinc-400))"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 4"
+                  dot={false}
+                  activeDot={false}
+                  isAnimationActive={false}
+                />
               )}
               {!hidden.visitors && (
                 <Area
                   yAxisId="v"
                   type="monotone"
                   dataKey="visitors"
-                  stroke="#7cb1ea"
-                  strokeWidth={2.5}
+                  stroke="#6366f1"
+                  strokeWidth={2}
                   fill="url(#vis)"
-                  dot={false}
-                  activeDot={{ r: 4, fill: '#7cb1ea', stroke: 'rgb(var(--surface))', strokeWidth: 2 }}
+                  dot={customerDot}
+                  activeDot={{ r: 4, fill: '#6366f1', stroke: 'rgb(var(--surface))', strokeWidth: 2 }}
                   isAnimationActive={false}
                 />
               )}
+              {hidden.visitors && !hidden.revenue && (
+                // With the visitors line hidden, the avatars sit on top of the revenue bars instead.
+                <Line yAxisId="r" dataKey="revenue" stroke="none" dot={customerDot} activeDot={false} isAnimationActive={false} legendType="none" />
+              )}
+              {data.series
+                .filter((p) => p.notes.length)
+                .map((p) => (
+                  <ReferenceLine
+                    key={p.bucket}
+                    x={p.bucket}
+                    yAxisId="v"
+                    stroke="rgb(var(--zinc-300))"
+                    strokeDasharray="3 3"
+                    label={<NoteMarker notes={p.notes} onOpen={() => setNoteFor({ bucket: p.bucket })} />}
+                  />
+                ))}
             </ComposedChart>
           </ResponsiveContainer>
         )}
       </div>
+      {data && noteFor && (
+        <NotesModal
+          open
+          onClose={() => setNoteFor(null)}
+          notes={noteFor.bucket ? (data.series.find((p) => p.bucket === noteFor.bucket)?.notes ?? []) : []}
+          defaultDate={noteFor.bucket ? bucketDay(noteFor.bucket) : null}
+          withTime={g === 'hour'}
+          onChanged={onChanged}
+        />
+      )}
     </div>
   );
+}
+
+/** First day of a bucket label (YYYY-MM-DD, YYYY-MM-DDTHH:00 or YYYY-MM). */
+function bucketDay(b: string) {
+  return b.length === 7 ? `${b}-01` : b.slice(0, 10);
+}
+
+/** Icon(s) at the top of a note's dashed line. Recharts passes the line's position as `viewBox`. */
+function NoteMarker({ notes, onOpen, viewBox }: { notes: ChartNote[]; onOpen: () => void; viewBox?: { x: number; y: number } }) {
+  if (!viewBox) return null;
+  const size = 26;
+  return (
+    <foreignObject x={viewBox.x - size / 2} y={viewBox.y - size - 6} width={size + 12} height={size + 4} style={{ overflow: 'visible' }}>
+      <button
+        onClick={onOpen}
+        title={notes.map((n) => n.text).join('\n')}
+        aria-label={`Notes: ${notes.map((n) => n.text).join(', ')}`}
+        className="relative flex items-center justify-center rounded-md border border-zinc-200 bg-surface shadow-sm transition hover:border-zinc-400"
+        style={{ width: size, height: size }}
+      >
+        <NoteIcon icon={notes[0].icon} size={16} />
+        {notes.length > 1 && (
+          <span className="absolute -right-2 -top-2 rounded-full bg-zinc-900 px-1 text-[9px] font-semibold leading-[14px] text-paper">
+            {notes.length}
+          </span>
+        )}
+      </button>
+    </foreignObject>
+  );
+}
+
+/** Builds the dot renderer that puts the paying customers' avatars on the chart line. */
+function makeCustomerDot(size: number, onOpen: (visitorId: string) => void) {
+  return function CustomerDot(props: { cx?: number; cy?: number; payload?: SeriesPoint; index?: number }) {
+    const { cx, cy, payload, index } = props;
+    if (cx == null || cy == null || !payload?.customerCount) return <g key={`cd-${index}`} />;
+    const first = payload.customers[0];
+    const p = persona(first.id);
+    const r = size / 2;
+    const extra = payload.customerCount - 1;
+    return (
+      <g
+        key={`cd-${index}`}
+        transform={`translate(${cx}, ${cy})`}
+        style={{ cursor: first.visitor ? 'pointer' : 'default' }}
+        onClick={() => first.visitor && onOpen(first.visitor)}
+      >
+        <circle r={r + 2} fill="rgb(var(--surface))" />
+        <circle r={r} fill={p.color} />
+        <image href={p.avatar} x={-r} y={-r} width={size} height={size} clipPath="url(#ml-avatar-clip)" />
+        {extra > 0 && (
+          <g transform={`translate(${r * 0.85}, ${-r * 0.85})`}>
+            <circle r={8} fill="rgb(var(--zinc-900))" stroke="rgb(var(--surface))" strokeWidth={1.5} />
+            <text textAnchor="middle" dy="0.35em" fontSize={extra > 9 ? 7 : 8} fontWeight={700} fill="rgb(var(--paper))">
+              +{extra > 99 ? '99' : extra}
+            </text>
+          </g>
+        )}
+      </g>
+    );
+  };
 }
 
 function Row({ color, label, value }: { color: string; label: string; value: string }) {

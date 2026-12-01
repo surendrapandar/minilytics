@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import type { AppEnv, Site } from './env';
 import { currencyDecimals } from './payments';
-import { BREAKDOWN_DIMENSIONS, breakdown, ctxFrom, overview } from './stats';
+import { BREAKDOWN_DIMENSIONS, breakdown, ctxFor, overview } from './stats';
 
 /**
  * Read-only REST stats API for servers (dashboards, agents) that want a site's numbers without speaking MCP.
@@ -44,7 +44,7 @@ export async function statsOverviewApi(c: Context<AppEnv>) {
   if (!site) return unauthorized(c);
   const win = windowFrom(c);
   if ('error' in win) return c.json({ error: win.error }, 400);
-  const o = await overview(ctxFrom(c.env.DB, site, { ...win, granularity: 'day' }));
+  const o = await overview(ctxFor(c.env.DB, site, { ...win, granularity: 'day' }));
   const m = money(site);
   const totals = (k: typeof o.current) => ({
     visitors: k.visitors,
@@ -75,7 +75,7 @@ export async function statsBreakdownApi(c: Context<AppEnv>) {
   const dimension = c.req.query('dimension') ?? 'source';
   if (!BREAKDOWN_DIMENSIONS.includes(dimension)) return c.json({ error: `dimension must be one of: ${BREAKDOWN_DIMENSIONS.join(', ')}` }, 400);
   const limit = Math.max(1, Math.min(100, Number(c.req.query('limit')) || 20));
-  const rows = (await breakdown(ctxFrom(c.env.DB, site, win), dimension, limit)).slice(0, limit);
+  const rows = (await breakdown(ctxFor(c.env.DB, site, win), dimension, limit)).slice(0, limit);
   const m = money(site);
   return c.json({
     dimension,

@@ -1,6 +1,6 @@
 import { displayName } from '../../shared/names';
 import { useDash } from '../lib/context';
-import { countryName, fmtAgo, fmtDateTime, fmtDuration } from '../lib/format';
+import { countryName, fmtAgo, fmtDateTime, fmtDuration, fmtPaidIn } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { Avatar, BrowserIcon, DeviceIcon, Flag, OSIcon, SourceIcon } from './Icons';
 import { Modal } from './Modal';
@@ -81,8 +81,8 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
                       <SourceIcon source={s.source} domain={s.referrer_domain} size={14} /> {s.source}
                     </span>
                     {s.referrer && <span className="max-w-[260px] truncate text-stone-500">{s.referrer}</span>}
-                    {s.utm_campaign && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">campaign: {s.utm_campaign}</span>}
-                    {s.ref && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">ref: {s.ref}</span>}
+                    {s.utm_campaign && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700">campaign: {s.utm_campaign}</span>}
+                    {s.ref && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-700">ref: {s.ref}</span>}
                     <span className="text-stone-400">{fmtDuration(s.duration)}</span>
                   </div>
                   <ol className="mt-2 space-y-1 text-sm">
@@ -93,7 +93,7 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
                         </span>
                         {e.type === 'pageview' && <span className="text-stone-700">📄 {e.path}</span>}
                         {e.type === 'goal' && (
-                          <span className="font-medium text-violet-700 dark:text-violet-300">
+                          <span className="font-medium text-violet-700">
                             🎯 {e.name} <span className="font-normal text-stone-400">on {e.path}</span>
                           </span>
                         )}
@@ -105,7 +105,9 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
                         <span className="w-14 shrink-0 text-xs leading-5 text-stone-400">
                           {new Intl.DateTimeFormat('en', { timeZone: site.timezone, hour: 'numeric', minute: '2-digit' }).format(x.ts)}
                         </span>
-                        <span className="font-semibold text-revenue">💰 {x.kind === 'refund' ? 'Refund' : 'Paid'} {money(x.amount)}</span>
+                        <span className="font-semibold text-revenue">💰 {x.kind === 'refund' ? 'Refund' : 'Paid'} {money(x.amount)}
+                          {fmtPaidIn(x) && <span className="font-normal text-stone-500"> ({fmtPaidIn(x)})</span>}
+                        </span>
                       </li>
                     ))}
                   </ol>
@@ -120,7 +122,10 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
                     <span>
                       {fmtDateTime(x.ts, site.timezone)} · {x.kind === 'refund' ? 'Refund' : x.renewal ? 'Renewal' : 'Payment'}
                     </span>
-                    <span className="font-medium">{money(x.amount)}</span>
+                    <span className="font-medium">
+                      {fmtPaidIn(x) && <span className="mr-1.5 font-normal text-stone-500">{fmtPaidIn(x)} →</span>}
+                      {money(x.amount)}
+                    </span>
                   </div>
                 ))}
               </div>

@@ -75,14 +75,18 @@ export interface Ctx {
   offset: number;
 }
 
-/** Stats context from query-style params (period, from, to, granularity, filters as JSON). */
-export function ctxFrom(db: D1Database, site: Site, q: { period?: string; from?: string; to?: string; granularity?: string; filters?: string }): Ctx {
-  const range = resolveRange(q, site.timezone, site.created_at);
-  return { db, site, range, filters: parseFilters(q.filters), offset: tzOffset(site.timezone, range.to) };
+export function makeCtx(c: Context<AppEnv>): Ctx {
+  return ctxFor(c.env.DB, c.get('site'), c.req.query());
 }
 
-export function makeCtx(c: Context<AppEnv>): Ctx {
-  return ctxFrom(c.env.DB, c.get('site'), c.req.query());
+/** Same as makeCtx, for callers that aren't a dashboard request (the MCP server). */
+export function ctxFor(
+  db: D1Database,
+  site: Site,
+  q: { period?: string; from?: string; to?: string; granularity?: string; filters?: string },
+): Ctx {
+  const range = resolveRange(q, site.timezone, site.created_at);
+  return { db, site, range, filters: parseFilters(q.filters), offset: tzOffset(site.timezone, range.to) };
 }
 
 function sessionsWhere(ctx: Ctx, from = ctx.range.from, to = ctx.range.to) {
@@ -146,8 +150,22 @@ function kpis(k: KpiRow, r: RevRow) {
   };
 }
 
-/** Top numbers + chart. */
-export async function overview(ctx: Ctx) {
+export interface ChartCustomer {
+  /** Visitor id when the payment is linked to a visit, else the payment id (only used to pick an avatar). */
+  id: string;
+  visitor: string | null;
+  name: string | null;
+  amount: number;
+}
+
+/** Most customers listed per chart bucket; the rest are only counted. */
+const CUSTOMERS_PER_BUCKET = 5;
+
+/**
+ * Top numbers + chart. `compare` adds the previous period's visitors per bucket; it costs one more scan of the
+ * previous period's sessions, so it only runs when the dashboard shows that line.
+ */
+export async function overview(ctx: Ctx, opts: { compare?: boolean } = {}) {
   const { db, range, site } = ctx;
   const prevFrom = range.from - (range.to - range.from);
   const cur = sessionsWhere(ctx);
@@ -156,9 +174,17 @@ export async function overview(ctx: Ctx) {
   const prevPay = paymentsFrom(ctx, prevFrom, range.from);
   const sb = bucketSql('s.started_at', range.granularity, ctx.offset);
   const pb = bucketSql('p.ts', range.granularity, ctx.offset);
+  const nb = bucketSql('n.ts', range.granularity, ctx.offset);
   const now = Date.now();
+  const prevSeries = opts.compare
+    ? [
+        db
+          .prepare(`SELECT ${sb} AS b, COUNT(DISTINCT s.visitor_id) AS visitors FROM sessions s WHERE ${prev.sql} GROUP BY b`)
+          .bind(...prev.params),
+      ]
+    : [];
 
-  const [k1, k0, r1, r0, online, ts, tr] = await db.batch([
+  const [k1, k0, r1, r0, online, ts, tr, cs, ns, ps] = await db.batch([
     db.prepare(KPI_SQL(cur.sql)).bind(...cur.params),
     db.prepare(KPI_SQL(prev.sql)).bind(...prev.params),
     db.prepare(REVENUE_SQL(curPay.sql)).bind(...curPay.params),
@@ -178,17 +204,57 @@ export async function overview(ctx: Ctx) {
          FROM ${curPay.sql} GROUP BY b`,
       )
       .bind(...curPay.params),
+    // Who paid in each bucket, for the avatars on the chart. Payments are few next to sessions, so this is cheap.
+    db
+      .prepare(
+        `SELECT ${pb} AS b, p.id, p.visitor_id, p.name, p.email, p.amount
+         FROM ${curPay.sql} AND p.kind = 'payment' ORDER BY p.ts DESC LIMIT 2000`,
+      )
+      .bind(...curPay.params),
+    db
+      .prepare(`SELECT ${nb} AS b, n.id, n.ts, n.text, n.icon, n.url FROM chart_notes n WHERE n.site_id = ? AND n.ts >= ? AND n.ts < ? ORDER BY n.ts LIMIT 500`)
+      .bind(site.id, range.from, range.to),
+    ...prevSeries,
   ]);
+
+  const customersBy = new Map<string, { list: ChartCustomer[]; count: number; seen: Set<string> }>();
+  for (const r of cs.results as any[]) {
+    const key = r.visitor_id ?? r.id;
+    let g = customersBy.get(r.b);
+    if (!g) customersBy.set(r.b, (g = { list: [], count: 0, seen: new Set() }));
+    const known = g.list.find((x) => x.id === key);
+    if (known) {
+      known.amount += r.amount;
+      continue;
+    }
+    if (g.seen.has(key)) continue;
+    g.seen.add(key);
+    g.count++;
+    if (g.list.length < CUSTOMERS_PER_BUCKET) g.list.push({ id: key, visitor: r.visitor_id ?? null, name: r.name || r.email || null, amount: r.amount });
+  }
+  const notesBy = new Map<string, { id: string; ts: number; text: string; icon: string | null; url: string | null }[]>();
+  for (const r of ns.results as any[]) {
+    const list = notesBy.get(r.b) ?? [];
+    list.push({ id: r.id, ts: r.ts, text: r.text, icon: r.icon, url: r.url });
+    notesBy.set(r.b, list);
+  }
+  // The previous period lines up with this one bucket by bucket (day 1 with day 1...).
+  const prevLabels = ps ? bucketLabels({ ...range, from: prevFrom, to: range.from }, ctx.offset) : [];
+  const prevBy = new Map(((ps?.results ?? []) as any[]).map((r) => [r.b, r.visitors as number]));
 
   const visitorsBy = new Map((ts.results as any[]).map((r) => [r.b, r]));
   const revenueBy = new Map((tr.results as any[]).map((r) => [r.b, r]));
   const labels = bucketLabels(range, ctx.offset);
-  const series = labels.map((b) => ({
+  const series = labels.map((b, i) => ({
     bucket: b,
     visitors: visitorsBy.get(b)?.visitors ?? 0,
     pageviews: visitorsBy.get(b)?.pageviews ?? 0,
     revenue: revenueBy.get(b)?.revenue ?? 0,
     payments: revenueBy.get(b)?.payments ?? 0,
+    customers: customersBy.get(b)?.list ?? [],
+    customerCount: customersBy.get(b)?.count ?? 0,
+    notes: notesBy.get(b) ?? [],
+    ...(ps ? { prevBucket: prevLabels[i] ?? null, prevVisitors: prevLabels[i] ? (prevBy.get(prevLabels[i]) ?? 0) : null } : {}),
   }));
 
   return {
@@ -348,7 +414,7 @@ export async function customers(ctx: Ctx) {
   const join = hasFilters(ctx.filters) ? 'JOIN' : 'LEFT JOIN';
   const res = await db
     .prepare(
-      `SELECT p.id, p.ts, p.amount, p.currency, p.renewal, p.matched_by, p.email AS pay_email, p.name AS pay_name, p.visitor_id, p.session_id,
+      `SELECT p.id, p.ts, p.amount, p.currency, p.original_amount, p.original_currency, p.renewal, p.matched_by, p.email AS pay_email, p.name AS pay_name, p.visitor_id, p.session_id,
               v.first_seen, v.name, v.email, v.user_id,
               s.source, s.channel, s.referrer_domain, s.utm_campaign, s.ref, s.country, s.city, s.device, s.os, s.browser, s.entry_page,
               (SELECT COUNT(*) FROM sessions s2 WHERE s2.site_id = p.site_id AND s2.visitor_id = p.visitor_id AND s2.started_at <= p.ts) AS visits

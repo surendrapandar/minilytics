@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Logo } from '../components/Logo';
-import { ThemeToggle } from '../components/ThemeToggle';
 import { api, type PlanInfo } from '../lib/api';
 
 export const GITHUB_URL = 'https://github.com/surendrapandar/minilytics';
@@ -73,7 +72,7 @@ export function GoogleButton({
       data-ml-goal="signup_click"
       data-ml-goal-location={location}
       className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-medium shadow-card transition ${
-        light ? 'bg-surface text-ink hover:bg-stone-100' : 'bg-ink text-paper hover:bg-stone-700'
+        light ? 'bg-white text-ink hover:bg-stone-100' : 'bg-ink text-white hover:bg-stone-700'
       } ${className}`}
     >
       <GoogleIcon />
@@ -104,7 +103,7 @@ function Shot({ src, alt, size, eager = false, className = '' }: { src: string; 
       height={size[1]}
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={eager ? 'high' : 'auto'}
-      className={`w-full rounded-2xl border border-stone-200 bg-surface shadow-xl ${className}`}
+      className={`w-full rounded-2xl border border-stone-200 bg-white shadow-xl ${className}`}
     />
   );
 }
@@ -131,7 +130,7 @@ export function Landing() {
   return (
     <div className="min-h-screen overflow-x-hidden">
       {spots && spots.left > 0 && (
-        <a href="#pricing" className="block bg-ink px-4 py-2 text-center text-sm text-paper" data-ml-goal="pricing_cta" data-ml-goal-location="top-bar">
+        <a href="#pricing" className="block bg-ink px-4 py-2 text-center text-sm text-white" data-ml-goal="pricing_cta" data-ml-goal-location="top-bar">
           {lastSold ? (
             <>
               🔥 First {soldCount} sold out at <s>{lastSold.price}</s>. Now <b>{priceText}</b> · <b>{spots.left}</b> of {spots.total} spots left
@@ -153,16 +152,15 @@ export function Landing() {
           <a href="#pricing" className="hidden rounded-lg px-3 py-2 text-stone-600 hover:text-ink sm:inline" data-ml-goal="pricing_cta" data-ml-goal-location="nav">Pricing</a>
           <a href="#sponsors" className="hidden rounded-lg px-3 py-2 text-stone-600 hover:text-ink sm:inline">Sponsors</a>
           <a href={GITHUB_URL} className="hidden rounded-lg px-3 py-2 text-stone-600 hover:text-ink sm:inline">GitHub</a>
-          <ThemeToggle className="rounded-lg p-2 text-stone-600 hover:text-ink" />
           <a href="/api/auth/google" className="btn" data-ml-goal="signup_click" data-ml-goal-location="nav">Sign in</a>
         </nav>
       </header>
 
-      {error && <div className="mx-auto max-w-xl rounded-xl bg-red-50 px-4 py-3 text-center text-sm text-red-700 dark:bg-red-900/25 dark:text-red-300">{error}</div>}
+      {error && <div className="mx-auto max-w-xl rounded-xl bg-red-50 px-4 py-3 text-center text-sm text-red-700">{error}</div>}
 
       {/* ---------- Hero */}
       <section className="mx-auto max-w-4xl px-4 pb-12 pt-10 text-center sm:pt-16">
-        <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-stone-200 bg-surface px-3 py-1 text-sm text-stone-600 shadow-card">
+        <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1 text-sm text-stone-600 shadow-card">
           <span className="h-2 w-2 rounded-full bg-revenue" /> Revenue-first analytics for indie makers
         </div>
         <h1 className="mt-6 text-[40px] font-semibold leading-[1.05] tracking-tight sm:text-6xl">
@@ -185,15 +183,15 @@ export function Landing() {
 
       <section className="relative mx-auto max-w-6xl px-4">
         <Shot src="/landing/dashboard.png" alt="Minilytics dashboard: visitors, revenue and conversion rate" size={[2160, 1500]} eager />
-        <div className="absolute -left-1 top-[42%] hidden rounded-2xl border border-stone-200 bg-surface px-4 py-3 text-sm shadow-xl md:block lg:-left-6">
-          <div className="text-stone-500">Revenue from</div>
-          <div className="font-semibold">𝕏 launch-tweet</div>
-          <div className="text-xl font-semibold text-revenue">$497</div>
+        <div className="absolute -left-1 top-[42%] hidden rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm shadow-xl md:block lg:-left-6">
+          <div className="text-zinc-500 text-xs">Revenue from</div>
+          <div className="font-semibold text-zinc-900">𝕏 launch-tweet</div>
+          <div className="text-xl font-bold text-emerald-600">$497</div>
         </div>
-        <div className="absolute -right-1 top-[18%] hidden rounded-2xl border border-stone-200 bg-surface px-4 py-3 text-sm shadow-xl md:block lg:-right-6">
-          <div className="text-stone-500">New customer</div>
-          <div className="font-semibold">came from ChatGPT</div>
-          <div className="text-stone-500">paid 8 days after first visit</div>
+        <div className="absolute -right-1 top-[18%] hidden rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm shadow-xl md:block lg:-right-6">
+          <div className="text-zinc-500 text-xs">New customer</div>
+          <div className="font-semibold text-zinc-900">came from ChatGPT</div>
+          <div className="text-xs text-zinc-500">paid 8 days after first visit</div>
         </div>
         <p className="mt-3 text-center text-xs text-stone-400">Demo data</p>
       </section>
@@ -220,11 +218,11 @@ export function Landing() {
         <div className="grid gap-4 md:grid-cols-3">
           {[
             ['1', 'Add one script tag', 'Paste it in your site’s <head>, or copy the ready-made prompt and let Claude Code / Cursor install it for you.'],
-            ['2', 'Connect Stripe or Dodo', 'Add a webhook and every payment is linked to the visitor who made it, and the link that brought them.'],
+            ['2', 'Connect Stripe, Dodo or Polar', 'Add a webhook to see your revenue and which visits led to sales.'],
             ['3', 'See what makes money', 'Revenue next to every source, campaign and page. Post more of what pays, drop what doesn’t.'],
           ].map(([n, title, text]) => (
             <div key={n} className="card p-6">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-ink font-semibold text-paper">{n}</div>
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-ink font-semibold text-white">{n}</div>
               <h3 className="mt-4 text-lg font-semibold">{title}</h3>
               <p className="mt-2 text-stone-600">{text}</p>
             </div>
@@ -237,7 +235,7 @@ export function Landing() {
         <div className="space-y-24">
           <Feature
             title="Revenue next to every source"
-            text="Blue is visitors, orange is money. See at a glance that X brings traffic and Indie Hackers brings customers, then click any source to filter the whole dashboard."
+            text="Indigo is visitors, emerald is revenue. See at a glance that X brings traffic and Indie Hackers brings customers, then click any source to filter the whole dashboard."
             points={['X, Google, ChatGPT, Reddit, YouTube… by name', 'Campaigns and keywords', 'Conversion rate and revenue per visitor']}
             image={<Shot src="/landing/referrers.png" alt="Referrers with revenue" size={[1029, 840]} />}
           />
@@ -272,7 +270,7 @@ export function Landing() {
       <Section
         id="compare"
         eyebrow="Compare"
-        title={lifetime ? <>Pay once. <span className="text-revenue">No limits.</span></> : <>Same price. <span className="text-revenue">No limits.</span></>}
+        title={lifetime ? <>Pay once. <span className="text-emerald-600">No limits.</span></> : <>Same price. <span className="text-emerald-600">No limits.</span></>}
         sub={lifetime ? 'Others charge every month, by traffic and by website. Minilytics is one payment.' : 'Most analytics tools charge by traffic and by website. Minilytics doesn’t.'}
       >
         <div className="card mx-auto max-w-3xl overflow-x-auto p-2">
@@ -280,7 +278,7 @@ export function Landing() {
             <thead>
               <tr className="text-sm text-stone-500">
                 <th className="p-4 font-medium" />
-                <th className="rounded-t-xl bg-revenueSoft/40 p-4 font-semibold text-ink">Minilytics</th>
+                <th className="rounded-t-xl bg-emerald-50/70 p-4 font-semibold text-zinc-900">Minilytics</th>
                 <th className="p-4 font-medium">DataFast Starter</th>
                 <th className="p-4 font-medium">Plausible Starter</th>
               </tr>
@@ -296,7 +294,7 @@ export function Landing() {
               ].map(([label, a, b, c], i) => (
                 <tr key={i} className="border-t border-stone-100">
                   <td className="p-4 text-stone-600">{label}</td>
-                  <td className="bg-revenueSoft/40 p-4 font-semibold">{a}</td>
+                  <td className="bg-emerald-50/70 p-4 font-semibold text-zinc-900">{a}</td>
                   <td className="p-4">{b}</td>
                   <td className="p-4">{c}</td>
                 </tr>
@@ -317,7 +315,7 @@ export function Landing() {
             None showed me money. Now I run my own products on it, and I post more of what pays.”
           </p>
           <div className="mt-6 flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-ink font-semibold text-paper">S</div>
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-ink font-semibold text-white">S</div>
             <div>
               <div className="font-semibold">Surendra</div>
               <div className="text-sm text-stone-500">Maker of DiskMate & PasteBuddy</div>
@@ -329,9 +327,9 @@ export function Landing() {
       {/* ---------- Pricing */}
       <Section id="pricing" eyebrow="Pricing" title={monthly ? 'Everything included. Pay once or monthly.' : 'One plan. Everything included.'}>
         <div className={`mx-auto grid items-start gap-6 ${monthly ? 'max-w-4xl md:grid-cols-[1.15fr_1fr]' : 'max-w-md'}`}>
-          <div className={`card relative p-8 ${monthly ? 'ring-2 ring-revenue' : ''}`}>
+          <div className={`card relative p-8 ${monthly ? 'ring-2 ring-emerald-500' : ''}`}>
             {spots && (
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-revenue px-3 py-1 text-xs font-semibold text-white">
+              <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">
                 {lifetime ? (monthly ? 'Lifetime deal · Best value' : 'Lifetime deal') : 'Founding member price'}
               </div>
             )}
@@ -349,7 +347,7 @@ export function Landing() {
               {[
                 'Unlimited websites',
                 'Unlimited events',
-                'Revenue attribution with Stripe & Dodo Payments',
+                'Revenue attribution with Stripe, Dodo Payments & Polar',
                 'Customer journeys, goals & funnels',
                 'Live globe & real-time feed',
                 'AI setup prompt for your codebase',
@@ -364,7 +362,7 @@ export function Landing() {
             {spots && (
               <div className="mt-5">
                 <div className="h-2 overflow-hidden rounded-full bg-stone-100">
-                  <div className="h-full bg-revenue" style={{ width: `${((spots.total - spots.left) / spots.total) * 100}%` }} />
+                  <div className="h-full bg-emerald-500" style={{ width: `${((spots.total - spots.left) / spots.total) * 100}%` }} />
                 </div>
                 <p className="mt-2 text-center text-sm text-stone-500">
                   <b className="text-ink">{spots.left}</b> of {spots.total} spots left at this price{next ? `, then ${next}` : ''}
@@ -402,7 +400,7 @@ export function Landing() {
           {[
             ['Is it really unlimited?', 'Yes: unlimited websites and events, within fair use for normal websites.'],
             ['Will it slow down my site?', 'No. The script is about 3.5 KB gzipped and loads after your page.'],
-            ['Which payment providers work?', 'Stripe and Dodo Payments work out of the box (one webhook each). Any other provider can send payments with a simple API call.'],
+            ['Which payment providers work?', 'Stripe, Dodo Payments and Polar each connect with a webhook. Other providers can send payments through the API.'],
             ['What about ad blockers?', 'You can serve the script from your own domain with a one-line rewrite, so blockers don’t see it. Payments are always recorded either way, because they come from the webhook.'],
             ['Do I need a cookie banner?', 'It uses two first-party cookies and no IP storage. Whether you need a consent banner depends on your visitors’ country; in the EU you may.'],
             ...(monthly
@@ -468,7 +466,7 @@ export function Landing() {
 
       {/* ---------- Final CTA */}
       <section className="mx-auto mt-28 max-w-6xl px-4">
-        <div className="rounded-3xl bg-ink px-6 py-14 text-center text-paper sm:py-20">
+        <div className="rounded-3xl bg-ink px-6 py-14 text-center text-white sm:py-20">
           <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">Find the posts that pay your rent.</h2>
           <p className="mx-auto mt-4 max-w-xl text-lg text-stone-300">Two minutes to set up. Know what’s working by tomorrow.</p>
           <GoogleButton light label={cta} className="mt-8" location="final-cta" />

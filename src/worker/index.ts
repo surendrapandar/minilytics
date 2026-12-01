@@ -1,16 +1,28 @@
 import { Hono, type Context, type Next } from 'hono';
 import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
 import { handleEvent } from './collect';
 import { forgetSite, type AppEnv, type Site } from './env';
 import { clearSession, currentUser, googleCallback, googleStart, isHosted, requireUser, setSession, siteAccessSql } from './auth';
 import { billingWebhook, checkout, planInfo } from './billing';
 import { crawlerStats, handleCrawlerApi, parseCrawlerQuery } from './crawlers';
-import { handleMcp } from './mcp';
+import { handleMcp } from './mcp-key';
 import { statsBreakdownApi, statsOverviewApi } from './api-stats';
 import { passwordsMatch, randomId } from './lib/crypto';
 import { handleDodoWebhook, handleGoalApi, handlePaymentApi, handleStripeWebhook, learnDodoProducts, rematchPayments } from './payments';
 import { rememberOwnerDevice } from './owner';
+import { mcpOther, mcpPost } from './mcp';
+import { authorizePage, authorizeSubmit, authServerMetadata, protectedResourceMetadata, registerClient, revoke, token } from './oauth';
+import { createPersonalToken, listTokens, revokeGrant } from './tokens';
+import { convertForeignPayments } from './fx';
 import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
+import { handleClearDatafastImport, handleImportBatch } from './importer';
+import { handlePolarImport, handlePolarWebhook } from './polar';
+import { polarId } from '../shared/polar';
+import { NOTE_ICONS } from '../shared/noteIcons';
+import { parseDay } from './lib/time';
+
+import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 
 const app = new Hono<AppEnv>();
 const MAX_FAILURES = 10;
@@ -22,7 +34,7 @@ app.use('*', async (c, next) => {
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
-  if (c.req.path.startsWith('/api/')) {
+  if (c.req.path.startsWith('/api/') || c.req.path === '/mcp' || c.req.path.startsWith('/oauth/')) {
     // Stats, settings and secrets must never sit in a shared or browser cache.
     if (c.req.path !== '/api/event' && !c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
   } else {
@@ -38,6 +50,7 @@ app.use('/api/event', cors({ origin: '*', allowMethods: ['POST', 'OPTIONS'], max
 app.post('/api/event', handleEvent);
 app.post('/api/webhooks/dodo/:siteId', handleDodoWebhook);
 app.post('/api/webhooks/stripe/:siteId', handleStripeWebhook);
+app.post('/api/webhooks/polar/:siteId', handlePolarWebhook);
 app.post('/api/v1/payments', handlePaymentApi);
 app.post('/api/v1/goals', handleGoalApi);
 app.post('/api/v1/crawlers', handleCrawlerApi);
@@ -56,6 +69,42 @@ app.use('/api/mcp', mcpCors);
 app.use('/api/mcp/*', mcpCors);
 app.all('/api/mcp', handleMcp);
 app.all('/api/mcp/:key', handleMcp);
+app.post('/api/v1/bots', bodyLimit({ maxSize: BOT_MAX_BODY, onError: c => c.json({ error: 'Payload too large' }, 413) }), collectBot);
+
+// ---------- AI assistants: MCP server + the OAuth flow that hands out its tokens
+// Bearer tokens only (no cookies), so any origin may call these: browser-based MCP clients need CORS.
+
+const aiCors = cors({
+  origin: '*',
+  allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowHeaders: ['Authorization', 'Content-Type', 'Mcp-Protocol-Version', 'Mcp-Session-Id', 'Last-Event-ID'],
+  exposeHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'Mcp-Protocol-Version'],
+  maxAge: 86400,
+});
+app.use('/mcp', aiCors);
+app.use('/.well-known/*', aiCors);
+for (const p of ['/oauth/token', '/oauth/register', '/oauth/revoke']) app.use(p, aiCors);
+
+app.post('/mcp', mcpPost);
+app.on(['GET', 'DELETE', 'PUT', 'PATCH'], '/mcp', mcpOther);
+// Some clients append the resource path to the well-known URLs (RFC 9728 / RFC 8414 path forms).
+app.get('/.well-known/oauth-protected-resource', protectedResourceMetadata);
+app.get('/.well-known/oauth-protected-resource/mcp', protectedResourceMetadata);
+app.get('/.well-known/oauth-authorization-server', authServerMetadata);
+app.get('/.well-known/oauth-authorization-server/mcp', authServerMetadata);
+app.get('/.well-known/openid-configuration', authServerMetadata);
+app.post('/oauth/register', registerClient);
+app.get('/oauth/authorize', authorizePage);
+app.post('/oauth/authorize', authorizeSubmit);
+app.post('/oauth/token', token);
+app.post('/oauth/revoke', revoke);
+
+// Personal tokens and connected apps, managed from the dashboard.
+app.use('/api/tokens', requireUser);
+app.use('/api/tokens/*', requireUser);
+app.get('/api/tokens', listTokens);
+app.post('/api/tokens', createPersonalToken);
+app.delete('/api/tokens/:id', revokeGrant);
 
 // ---------- login
 
@@ -78,7 +127,7 @@ app.post('/api/auth/login', async (c) => {
     return c.json({ error: 'Too many wrong attempts. Try again in 15 minutes.' }, 429);
   }
   const { password } = await c.req.json<{ password?: string }>().catch(() => ({ password: undefined }));
-  if (!password || !passwordsMatch(password, c.env.ADMIN_PASSWORD)) {
+  if (!password || !(await passwordsMatch(password, c.env.ADMIN_PASSWORD))) {
     await new Promise((r) => setTimeout(r, 500));
     return c.json({ error: 'Wrong password' }, 401);
   }
@@ -143,7 +192,12 @@ function validTimezone(tz: string) {
 }
 
 const mask = (secret: string | null | undefined) => (secret ? '••••••••' : null);
-const publicSite = (s: Site) => ({ ...s, dodo_webhook_secret: mask(s.dodo_webhook_secret), stripe_webhook_secret: mask(s.stripe_webhook_secret) });
+const publicSite = (s: Site) => ({
+  ...s,
+  dodo_webhook_secret: mask(s.dodo_webhook_secret),
+  stripe_webhook_secret: mask(s.stripe_webhook_secret),
+  polar_webhook_secret: mask(s.polar_webhook_secret),
+});
 
 app.get('/api/sites', async (c) => {
   const now = Date.now();
@@ -223,12 +277,23 @@ app.patch('/api/sites/:id', async (c) => {
   if (typeof b.stripe_webhook_secret === 'string' && !b.stripe_webhook_secret.includes('•')) {
     next.stripe_webhook_secret = b.stripe_webhook_secret.trim() || null;
   }
+  if (typeof b.polar_webhook_secret === 'string' && !b.polar_webhook_secret.includes('•')) {
+    const secret = b.polar_webhook_secret.trim();
+    if (secret.length > 256 || /\s/.test(secret)) return c.json({ error: 'Enter a valid Polar webhook signing secret' }, 400);
+    next.polar_webhook_secret = secret || null;
+  }
+  if (typeof b.polar_product_ids === 'string') {
+    const ids = b.polar_product_ids.split(/[\s,]+/).filter(Boolean).map(polarId);
+    if (ids.some((id) => !id)) return c.json({ error: 'Enter Polar product IDs as UUIDs, separated by commas or spaces' }, 400);
+    next.polar_product_ids = [...new Set(ids)].join(',') || null;
+  }
   if (typeof b.dodo_product_ids === 'string') {
     const ids = b.dodo_product_ids.split(/[\s,]+/).filter((x) => /^pdt_[\w-]+$/.test(x));
     next.dodo_product_ids = ids.join(',') || null;
   }
   await c.env.DB.prepare(
-    'UPDATE sites SET name = ?, domain = ?, timezone = ?, currency = ?, dodo_webhook_secret = ?, dodo_product_ids = ?, stripe_webhook_secret = ? WHERE id = ?',
+    `UPDATE sites SET name = ?, domain = ?, timezone = ?, currency = ?, dodo_webhook_secret = ?,
+     dodo_product_ids = ?, stripe_webhook_secret = ?, polar_webhook_secret = ?, polar_product_ids = ? WHERE id = ?`,
   )
     .bind(
       next.name,
@@ -238,10 +303,14 @@ app.patch('/api/sites/:id', async (c) => {
       next.dodo_webhook_secret,
       next.dodo_product_ids ?? null,
       next.stripe_webhook_secret ?? null,
+      next.polar_webhook_secret ?? null,
+      next.polar_product_ids ?? null,
       site.id,
     )
     .run();
   forgetSite(site.id);
+  // Revenue is stored in the site's currency, so a new currency converts what's already there.
+  if (next.currency !== site.currency) c.executionCtx.waitUntil(convertForeignPayments(c.env.DB, next).catch(() => 0));
   return c.json(publicSite(next));
 });
 
@@ -254,8 +323,8 @@ app.post('/api/sites/:id/rotate-key', async (c) => {
 app.delete('/api/sites/:id', async (c) => {
   const id = c.get('site').id;
   await c.env.DB.batch(
-    // Everything stored for the site, so deleting it really removes its visitors' data.
-    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'crawler_hits'].map((t) =>
+    // Everything stored for the site, including crawler requests and payment routing records.
+    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'crawler_hits', 'bot_hits', 'chart_notes'].map((t) =>
       c.env.DB.prepare(`DELETE FROM ${t} WHERE site_id = ?`).bind(id),
     ).concat(c.env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id)),
   );
@@ -263,9 +332,20 @@ app.delete('/api/sites/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+app.get('/api/sites/:id/bots', botStats);
+
+// Import historical data (DataFast / Plausible)
+app.post('/api/sites/:id/import/datafast', handleImportBatch);
+app.post('/api/sites/:id/import/polar', handlePolarImport);
+app.delete('/api/sites/:id/import/datafast', handleClearDatafastImport);
+
 // ---------- stats
 
-app.get('/api/sites/:id/overview', async (c) => c.json(await overview(makeCtx(c))));
+app.get('/api/sites/:id/overview', async (c) => {
+  // Payments recorded before conversion existed, or while exchange rates were unreachable.
+  await convertForeignPayments(c.env.DB, c.get('site')).catch(() => 0);
+  return c.json(await overview(makeCtx(c), { compare: c.req.query('compare') === '1' }));
+});
 
 app.get('/api/sites/:id/breakdown', async (c) => {
   try {
@@ -300,6 +380,40 @@ app.get('/api/sites/:id/visitors', async (c) => c.json(await visitors(makeCtx(c)
 app.get('/api/sites/:id/visitors/:vid', async (c) =>
   c.json(await visitorProfile(c.env.DB, c.get('site'), c.req.param('vid'))),
 );
+
+// Notes pinned to the overview chart. They come back with the overview, so only writes live here.
+app.post('/api/sites/:id/notes', async (c) => {
+  const b = await c.req
+    .json<{ date?: string; time?: string; text?: string; icon?: string | null; url?: string | null }>()
+    .catch(() => ({}) as { date?: string; time?: string; text?: string; icon?: string | null; url?: string | null });
+  const site = c.get('site');
+  const text = typeof b.text === 'string' ? b.text.trim().slice(0, 280) : '';
+  const day = typeof b.date === 'string' ? parseDay(b.date, site.timezone) : null;
+  if (!text || day === null) return c.json({ error: 'A note needs a date and some text' }, 400);
+  const t = typeof b.time === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(b.time) : null;
+  const ts = day + (t ? (+t[1] * 60 + +t[2]) * 60_000 : 0);
+  const icon = typeof b.icon === 'string' && Object.hasOwn(NOTE_ICONS, b.icon) ? b.icon : null;
+  let url: string | null = null;
+  if (typeof b.url === 'string' && b.url.trim()) {
+    try {
+      const u = new URL(b.url.trim());
+      if (u.protocol === 'https:' || u.protocol === 'http:') url = u.toString().slice(0, 500);
+    } catch {}
+    if (!url) return c.json({ error: 'The link must be a full http(s) URL' }, 400);
+  }
+  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM chart_notes WHERE site_id = ?').bind(site.id).first<{ n: number }>();
+  if ((count?.n ?? 0) >= 2000) return c.json({ error: 'This site already has 2000 notes. Delete some first.' }, 400);
+  const id = randomId(8);
+  await c.env.DB.prepare('INSERT INTO chart_notes (id, site_id, ts, text, icon, url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, site.id, ts, text, icon, url, Date.now())
+    .run();
+  return c.json({ id, ts, text, icon, url });
+});
+
+app.delete('/api/sites/:id/notes/:nid', async (c) => {
+  await c.env.DB.prepare('DELETE FROM chart_notes WHERE id = ? AND site_id = ?').bind(c.req.param('nid'), c.get('site').id).run();
+  return c.json({ ok: true });
+});
 
 app.get('/api/sites/:id/funnels', async (c) => {
   const res = await c.env.DB.prepare('SELECT * FROM funnels WHERE site_id = ? ORDER BY created_at').bind(c.get('site').id).all();
@@ -347,6 +461,16 @@ app.all('*', async (c) => {
   if (!PUBLIC_PAGES.test(path)) headers.set('X-Robots-Tag', 'noindex');
   const status = PUBLIC_PAGES.test(path) || APP_PAGES.test(path) ? 200 : 404;
   return new Response(index.body, { status, headers });
+});
+
+// Unexpected failures answer in JSON so the dashboard can say what went wrong. The common one on the
+// free plan is D1's daily row-read limit: every query fails until it resets at midnight UTC.
+app.onError((err, c) => {
+  console.error(err);
+  if (/daily row (read|write) limit/i.test(err.message)) {
+    return c.json({ error: "The database hit Cloudflare's free daily limit. It resets at 00:00 UTC, or upgrade to Workers Paid." }, 503);
+  }
+  return c.json({ error: 'Something went wrong. Try again in a moment.' }, 500);
 });
 
 export default app;
