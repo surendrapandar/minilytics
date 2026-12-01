@@ -4,7 +4,7 @@ import { Code, CopyButton, CopyField } from '../components/Copy';
 import { navigate } from '../App';
 import { Favicon } from '../components/Icons';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
-import { buildAiPrompt } from '../lib/aiPrompt';
+import { BOT_SNIPPET, buildAiPrompt } from '../lib/aiPrompt';
 import { api, type Site } from '../lib/api';
 import { fmtMoney } from '../lib/format';
 import { DatafastImport } from '../components/DatafastImport';
@@ -160,19 +160,17 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
       <Revenue site={site} origin={origin} form={form} set={set} save={save} onKeyRotated={(api_key) => setSite({ ...site, api_key })} />
 
       <Section title="Bot analytics" desc="Report crawler requests from your website’s backend. Browser tracking alone cannot observe most crawlers.">
-        <p className="mb-3 text-sm text-stone-500">Keep the API key on your server. Send the original request URL and user agent once per incoming request. Human user agents are ignored. Only the hostname and path are stored; query strings, IPs and raw user agents are not stored.</p>
-        <Code>{`await fetch('${origin}/api/v1/bots', {
-  method: 'POST',
-  headers: {
-    'Authorization': 'Bearer YOUR_SITE_API_KEY',
-    'Content-Type': 'application/json',
-  },
-  body: JSON.stringify({
-    url: request.url,
-    user_agent: request.headers.get('user-agent') || '',
-  }),
-});`}</Code>
-        <p className="mt-3 text-sm text-stone-500">Use the site API key under Connect payments → Other / API above. Run this in your backend’s supported background-task mechanism so reporting does not delay page responses. Bot identities are inferred from user agents and can be spoofed.</p>
+        <p className="mb-2 text-sm text-stone-500">
+          1. Add this site API key to your server’s environment as <code>MINILYTICS_API_KEY</code>. Keep it on the server, never in browser code.
+        </p>
+        <div className="mb-4">
+          <CopyField value={site.api_key} />
+        </div>
+        <p className="mb-3 text-sm text-stone-500">
+          2. In your backend (middleware, request handler…), forward requests from crawlers. Human visitors are skipped before sending, so this adds no calls for them.
+        </p>
+        <Code label="server middleware">{BOT_SNIPPET(origin)}</Code>
+        <p className="mt-3 text-sm text-stone-500">Run it in the background (don’t await it, or use your platform’s waitUntil) so pages aren’t slowed down. Only the hostname and path are stored; query strings, IPs and raw user agents are not. Bot identities are inferred from user agents and can be spoofed. Rotating the key under Connect payments → Other / API changes it here too.</p>
       </Section>
 
       <LinkBuilder domain={site.domain} />
@@ -571,7 +569,7 @@ function AiSetup({ site, origin }: { site: Site; origin: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">✨ Set up with AI</h2>
-          <p className="mt-1 text-sm text-stone-600">Paste into Claude Code or Cursor in your project. It does steps 1–3 for you.</p>
+          <p className="mt-1 text-sm text-stone-600">Paste into Claude Code or Cursor in your project. It does steps 1–3 and bot analytics for you.</p>
         </div>
         <CopyButton text={prompt} label="Copy AI prompt" className="btn-dark shrink-0" />
       </div>

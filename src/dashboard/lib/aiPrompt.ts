@@ -1,5 +1,18 @@
 import type { Site } from './api';
 
+/** Server-side crawler reporting. Only bot-looking user agents are sent, so human traffic costs no requests. */
+export const BOT_SNIPPET = (origin: string) => `const ua = request.headers.get('user-agent') || '';
+if (process.env.MINILYTICS_API_KEY && /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|discord|chatgpt-user|claude-user|perplexity|bytespider/i.test(ua)) {
+  fetch('${origin}/api/v1/bots', {
+    method: 'POST',
+    headers: {
+      'Authorization': \`Bearer \${process.env.MINILYTICS_API_KEY}\`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ url: request.url, user_agent: ua }),
+  }).catch(() => {});
+}`;
+
 /**
  * A copy-paste prompt for the site owner's coding AI (Claude Code, Cursor, Copilot…),
  * filled with this site's real values so the AI can install tracking and revenue attribution itself.
@@ -47,6 +60,18 @@ Add data attributes to the most important calls-to-action (no JS needed), using 
 Optional details: data-ml-goal-plan="pro". From code: window.minilytics?.('goal', 'signup_completed', { plan: 'pro' }).
 Track at least: the main signup/get-started button(s), pricing-page plan buttons, and the checkout/buy button. Also fire window.minilytics?.('goal', 'signup_completed') after a successful signup.
 
+## Task 5 — Report crawler visits (bot analytics)
+Most crawlers (Googlebot, GPTBot, ClaudeBot, ChatGPT-User, Perplexity…) don't run JavaScript, so the script above can't see them. The backend must report them.
+- Find where every incoming page request passes through the server: Next.js middleware.ts, Express/Fastify/Hono middleware, a Cloudflare Worker fetch handler, SvelteKit hooks.server, Nuxt/Remix/Astro server middleware, etc. Add the snippet below there, adapted to the framework (use the real request URL and user-agent header).
+- It must not delay the response: don't await it. On edge/serverless runtimes wrap it in the platform's waitUntil (Next.js middleware: event.waitUntil(...) or after(); Cloudflare: ctx.waitUntil(...)).
+- Read the key from the environment variable MINILYTICS_API_KEY. Never hardcode it and never send it to the browser. Add MINILYTICS_API_KEY= to .env.example (empty) if the project has one. Do nothing when the variable is missing.
+- Keep the user-agent check: it skips human visitors so they cost no extra requests.
+- If this site is fully static with no server or middleware of its own, skip this task and tell me.
+
+\`\`\`
+${BOT_SNIPPET(origin)}
+\`\`\`
+
 ## TypeScript
 If the project uses TypeScript, add a global declaration so calls type-check:
   declare global { interface Window { minilytics?: ((cmd: 'goal' | 'identify' | 'pageview', a?: any, b?: any) => void) & { attribution?: () => { ml_visitor_id?: string; ml_session_id?: string } } } }
@@ -61,5 +86,6 @@ Always call it with optional chaining (window.minilytics?.(...)) so pages never 
 1. A list of every file you changed and why.
 2. Which checkout/payment code paths now send ml_visitor_id / ml_session_id (and any you could not find or were unsure about).
 3. Which goals you added and where.
-4. How I can verify: open the site, in DevTools → Network a POST to ${origin}/api/event returns 202, and the visit appears in my Minilytics dashboard within seconds.`;
+4. Where you added crawler reporting (Task 5), or why you couldn't. Remind me to copy the API key from Minilytics → Settings & install → Bot analytics and set it as MINILYTICS_API_KEY in my server environment (local .env and production), then redeploy.
+5. How I can verify: open the site, in DevTools → Network a POST to ${origin}/api/event returns 202, and the visit appears in my Minilytics dashboard within seconds.`;
 }
