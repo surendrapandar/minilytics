@@ -20,6 +20,7 @@ import { NOTE_ICONS } from '../shared/noteIcons';
 import { parseDay } from './lib/time';
 
 import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
+import { flushPushAfter, pushRoutes } from './push';
 
 const app = new Hono<AppEnv>();
 const MAX_FAILURES = 10;
@@ -45,6 +46,9 @@ app.use('*', async (c, next) => {
 
 app.use('/api/event', cors({ origin: '*', allowMethods: ['POST', 'OPTIONS'], maxAge: 86400 }));
 app.post('/api/event', handleEvent);
+// New payments are announced to the owner's devices once the webhook has answered.
+app.use('/api/webhooks/*', flushPushAfter);
+app.use('/api/v1/payments', flushPushAfter);
 app.post('/api/webhooks/dodo/:siteId', handleDodoWebhook);
 app.post('/api/webhooks/stripe/:siteId', handleStripeWebhook);
 app.post('/api/webhooks/polar/:siteId', handlePolarWebhook);
@@ -305,7 +309,7 @@ app.delete('/api/sites/:id', async (c) => {
   const id = c.get('site').id;
   await c.env.DB.batch(
     // Everything stored for the site, including crawler requests and payment routing records.
-    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'bot_hits', 'chart_notes'].map((t) =>
+    ['events', 'sessions', 'visitors', 'payments', 'funnels', 'payment_claims', 'pending_payments', 'dodo_products', 'bot_hits', 'chart_notes', 'push_outbox'].map((t) =>
       c.env.DB.prepare(`DELETE FROM ${t} WHERE site_id = ?`).bind(id),
     ).concat(c.env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id)),
   );
@@ -314,6 +318,10 @@ app.delete('/api/sites/:id', async (c) => {
 });
 
 app.get('/api/sites/:id/bots', botStats);
+
+// ---------- push notifications (the signed-in owner's devices)
+
+app.route('/api/push', pushRoutes);
 
 // Import historical data (DataFast / Plausible)
 app.post('/api/sites/:id/import/datafast', handleImportBatch);

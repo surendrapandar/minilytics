@@ -292,6 +292,17 @@ curl -X POST https://YOUR-HOST/api/v1/payments -H "Authorization: Bearer ml_..."
   -d '{"transaction_id":"txn_1","amount":29.99,"currency":"USD","visitor_id":"<ml_vid cookie>","email":"jane@acme.com"}'
 ```
 
+### Payment notifications
+
+Get a push notification on your phone or computer when someone pays, with who paid and where they came from
+("💰 +$29.00 · ShipKit — Jane · via X (launch)"). In site Settings → **Notifications**, click **Turn on for this
+device**. On iPhone and iPad, first add Minilytics to the Home Screen (Share → Add to Home Screen, iOS 16.4+) and turn
+it on from the installed app.
+
+Each device chooses new payments, renewals and/or refunds, and can mute single sites. Standard Web Push, with nothing
+to configure: the instance creates its own keys on first use, and messages are end-to-end encrypted, so the push
+service (Apple, Google, Mozilla) can't read them. Set `SUPPORT_EMAIL` to give push services a contact for your instance.
+
 ## Import from DataFast or Plausible
 
 You can import historical analytics and revenue attribution into Minilytics from DataFast or Plausible export archives (`.zip`) or individual report `.csv` files.

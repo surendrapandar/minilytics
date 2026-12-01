@@ -25,3 +25,7 @@
 
 /avatars/*
   Cache-Control: public, max-age=604800
+
+# The service worker must be re-checked on every visit so a deploy reaches installed apps.
+/sw.js
+  Cache-Control: no-cache
