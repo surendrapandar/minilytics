@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, type Site } from '../lib/api';
 import { currentEndpoint, disablePush, enablePush, pushSupport, type PushDevice, type PushEvent } from '../lib/push';
+import { Favicon } from './Icons';
+import { Modal } from './Modal';
 
 const EVENTS: { key: PushEvent; label: string }[] = [
   { key: 'payment', label: 'New payments' },
@@ -8,8 +10,19 @@ const EVENTS: { key: PushEvent; label: string }[] = [
   { key: 'refund', label: 'Refunds' },
 ];
 
-/** Push notifications for this browser: on/off, what to hear about, and the owner's other devices. */
-export function PushSettings({ siteId, domain }: { siteId: string; domain: string }) {
+/**
+ * Push notifications are per device and cover all of the owner's sites, so they live here (opened from
+ * the websites page), not in a site's settings.
+ */
+export function NotificationsModal({ open, onClose, sites }: { open: boolean; onClose: () => void; sites: Site[] }) {
+  return (
+    <Modal open={open} onClose={onClose} title="Notifications" width="max-w-lg">
+      <Notifications sites={sites} />
+    </Modal>
+  );
+}
+
+function Notifications({ sites }: { sites: Site[] }) {
   const support = pushSupport();
   const [devices, setDevices] = useState<PushDevice[] | null>(null);
   const [endpoint, setEndpoint] = useState<string | null>(null);
@@ -55,11 +68,13 @@ export function PushSettings({ siteId, domain }: { siteId: string; domain: strin
   const update = (d: PushDevice, json: object) => run(() => api(`/api/push/subscriptions/${d.id}`, { method: 'PATCH', json }));
 
   return (
-    <div className="space-y-4 text-sm">
+    <div className="space-y-5 text-sm">
+      <p className="text-stone-500">Get a push notification on this phone or computer when someone pays, with who paid and where they came from.</p>
+
       {support === 'ios-needs-install' && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
-          On iPhone and iPad, notifications only work in the installed app: tap Share → <b>Add to Home Screen</b>, open Minilytics from
-          there, then come back to this page.
+          On iPhone and iPad, notifications only work in the installed app: tap Share → <b>Add to Home Screen</b>, then open Minilytics from
+          there.
         </p>
       )}
       {support === 'unsupported' && <p className="text-stone-500">This browser can’t receive push notifications.</p>}
@@ -71,7 +86,7 @@ export function PushSettings({ siteId, domain }: { siteId: string; domain: strin
       )}
 
       {here && (
-        <div className="space-y-3 rounded-lg border border-zinc-200 p-4">
+        <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-medium">
               This device <span className="font-normal text-stone-500">· {here.label}</span>
@@ -85,47 +100,49 @@ export function PushSettings({ siteId, domain }: { siteId: string; domain: strin
               </button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {EVENTS.map((e) => (
-              <label key={e.key} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-stone-700"
+
+          <fieldset>
+            <legend className="label">Notify me about</legend>
+            <div className="space-y-2">
+              {EVENTS.map((e) => (
+                <Check
+                  key={e.key}
                   checked={here.events.includes(e.key)}
                   disabled={busy}
-                  onChange={(ev) => update(here, { events: ev.target.checked ? [...here.events, e.key] : here.events.filter((k) => k !== e.key) })}
-                />
-                {e.label}
-              </label>
-            ))}
-          </div>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-stone-700"
-              checked={!here.mutedSites.includes(siteId)}
-              disabled={busy}
-              onChange={(ev) => update(here, { site: siteId, muted: !ev.target.checked })}
-            />
-            Notify me about {domain}
-          </label>
-        </div>
+                  onChange={(on) => update(here, { events: on ? [...here.events, e.key] : here.events.filter((k) => k !== e.key) })}
+                >
+                  {e.label}
+                </Check>
+              ))}
+            </div>
+          </fieldset>
+
+          {sites.length > 0 && (
+            <fieldset>
+              <legend className="label">For these websites</legend>
+              <div className="max-h-56 space-y-2 overflow-y-auto">
+                {sites.map((s) => (
+                  <Check key={s.id} checked={!here.mutedSites.includes(s.id)} disabled={busy} onChange={(on) => update(here, { site: s.id, muted: !on })}>
+                    <Favicon domain={s.domain} size={15} /> <span className="truncate">{s.name}</span>
+                  </Check>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </>
       )}
 
       {others.length > 0 && (
         <div>
-          <div className="label">Other devices</div>
+          <div className="label">Your other devices</div>
           <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
             {others.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span>
+                <span className="min-w-0 truncate">
                   {d.label ?? 'Device'}
-                  <span className="text-stone-500">
-                    {' '}
-                    · {d.mutedSites.includes(siteId) ? `muted for ${domain}` : d.events.join(', ') || 'nothing selected'}
-                  </span>
+                  <span className="text-stone-500"> · {d.events.join(', ') || 'nothing selected'}</span>
                 </span>
-                <button className="text-xs text-stone-500 hover:text-red-600" disabled={busy} onClick={() => run(() => api(`/api/push/subscriptions/${d.id}`, { method: 'DELETE' }))}>
+                <button className="shrink-0 text-xs text-stone-500 hover:text-red-600" disabled={busy} onClick={() => run(() => api(`/api/push/subscriptions/${d.id}`, { method: 'DELETE' }))}>
                   Remove
                 </button>
               </li>
@@ -136,5 +153,14 @@ export function PushSettings({ siteId, domain }: { siteId: string; domain: strin
 
       {status && <p className={status.error ? 'text-red-600' : 'text-stone-500'}>{status.text}</p>}
     </div>
+  );
+}
+
+function Check({ checked, disabled, onChange, children }: { checked: boolean; disabled: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="flex items-center gap-2">
+      <input type="checkbox" className="h-4 w-4 shrink-0 accent-stone-700" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
   );
 }
