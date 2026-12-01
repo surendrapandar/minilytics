@@ -99,33 +99,70 @@ export async function collectBot(c: Context<AppEnv>) {
   return c.body(null, 202);
 }
 
-export async function botStats(c: Context<AppEnv>) {
-  const site = c.get('site');
-  const range = resolveRange(c.req.query(), site.timezone, site.created_at);
+/** Crawler groups, as the dashboard tabs and the MCP tool name them. */
+export const BOT_GROUPS: Readonly<Record<string, string[]>> = {
+  answers: ['AI assistant'], indexing: ['AI search', 'Search engine'], training: ['AI training'], other: ['Other', 'SEO', 'Preview'],
+};
+
+export class BotFilterError extends Error {}
+
+/** WHERE clause over bot_hits for a site, range and optional bot/page/group filters. */
+export function botWhere(site: Site, range: { from: number; to: number }, f: { bots?: unknown; pages?: unknown; group?: string }) {
   // A rolling range (24h) starts mid-slot: include that slot, so the window never loses requests.
   let where = 'site_id = ? AND slot >= ? AND slot < ?';
   const params: (string | number)[] = [site.id, Math.floor(range.from / SLOT) * SLOT, range.to];
-  for (const [query, column] of [['bot_names', 'bot'], ['page_paths', 'path']] as const) {
-    const raw = c.req.query(query);
-    if (raw === undefined) continue;
-    let values: unknown;
-    try { values = JSON.parse(raw); } catch { return c.json({ error: 'Invalid bot filters' }, 400); }
+  for (const [values, column] of [[f.bots, 'bot'], [f.pages, 'path']] as const) {
+    if (values === undefined) continue;
     if (!Array.isArray(values) || values.length > 100 || values.some(v => typeof v !== 'string' || v.length > 500))
-      return c.json({ error: 'Invalid bot filters' }, 400);
+      throw new BotFilterError('Invalid bot filters');
     if (!values.length) where += ' AND 0';
     else {
       where += ` AND ${column} IN (SELECT value FROM json_each(?))`;
       params.push(JSON.stringify(values));
     }
   }
-  const categories: Record<string, string[]> = {
-    answers: ['AI assistant'], indexing: ['AI search', 'Search engine'], training: ['AI training'], other: ['Other', 'SEO', 'Preview'],
+  if (f.group) {
+    if (!Object.hasOwn(BOT_GROUPS, f.group)) throw new BotFilterError('Invalid bot category');
+    where += ` AND category IN (${BOT_GROUPS[f.group].map(() => '?').join(',')})`;
+    params.push(...BOT_GROUPS[f.group]);
+  }
+  return { where, params };
+}
+
+/** A compact crawler summary for the MCP tool: totals, top bots and pages, a per-bucket trend, latest crawls. */
+export async function botSummary(db: D1Database, site: Site, q: { period?: string; from?: string; to?: string; granularity?: string },
+  f: { bots?: unknown; pages?: unknown; group?: string }, limit: number) {
+  const range = resolveRange(q, site.timezone, site.created_at);
+  const { where, params } = botWhere(site, range, f);
+  const offset = tzOffset(site.timezone, range.to);
+  const bucket = bucketSql('slot', range.granularity, offset);
+  const [total, bots, pages, trend, recent] = await db.batch([
+    db.prepare(`SELECT COALESCE(SUM(requests), 0) AS requests, COUNT(DISTINCT bot) AS bots, COUNT(DISTINCT path) AS pages FROM bot_hits WHERE ${where}`).bind(...params),
+    db.prepare(`SELECT bot, category, SUM(requests) AS requests, COUNT(DISTINCT path) AS pages FROM bot_hits WHERE ${where} GROUP BY bot, category ORDER BY requests DESC, bot LIMIT ?`).bind(...params, limit),
+    db.prepare(`SELECT hostname, path, SUM(requests) AS requests, COUNT(DISTINCT bot) AS bots FROM bot_hits WHERE ${where} GROUP BY hostname, path ORDER BY requests DESC, path LIMIT ?`).bind(...params, limit),
+    db.prepare(`SELECT ${bucket} AS bucket, SUM(requests) AS requests FROM bot_hits WHERE ${where} GROUP BY bucket`).bind(...params),
+    db.prepare(`SELECT MAX(last_seen) AS last_seen, bot, hostname, path FROM bot_hits WHERE ${where} GROUP BY bot, hostname, path ORDER BY last_seen DESC LIMIT 10`).bind(...params),
+  ]);
+  const by = new Map((trend.results as { bucket: string; requests: number }[]).map(r => [r.bucket, r.requests]));
+  return {
+    range,
+    total: total.results[0] as { requests: number; bots: number; pages: number },
+    bots: bots.results, pages: pages.results, recent: recent.results,
+    trend: bucketLabels(range, offset).map(b => ({ bucket: b, requests: by.get(b) ?? 0 })),
   };
-  const category = c.req.query('bot_group');
-  if (category) {
-    if (!Object.hasOwn(categories, category)) return c.json({ error: 'Invalid bot category' }, 400);
-    where += ` AND category IN (${categories[category].map(() => '?').join(',')})`;
-    params.push(...categories[category]);
+}
+
+export async function botStats(c: Context<AppEnv>) {
+  const site = c.get('site');
+  const range = resolveRange(c.req.query(), site.timezone, site.created_at);
+  let where: string, params: (string | number)[];
+  try {
+    const parse = (raw: string | undefined) => (raw === undefined ? undefined : JSON.parse(raw));
+    ({ where, params } = botWhere(site, range, {
+      bots: parse(c.req.query('bot_names')), pages: parse(c.req.query('page_paths')), group: c.req.query('bot_group') || undefined,
+    }));
+  } catch (e) {
+    return c.json({ error: e instanceof BotFilterError ? e.message : 'Invalid bot filters' }, 400);
   }
   const offset = tzOffset(site.timezone, range.to);
   const bucket = bucketSql('slot', range.granularity, offset);

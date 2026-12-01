@@ -5,6 +5,7 @@ import { currencyDecimals } from './payments';
 import { breakdown, ctxFor, customers, funnel, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 import { userForBearer } from './tokens';
 import { PERIODS } from './lib/time';
+import { BOT_GROUPS, BotFilterError, botSummary } from './bots';
 
 /**
  * Minilytics as an MCP server (Streamable HTTP, stateless, JSON responses): AI assistants can read a site's
@@ -12,7 +13,7 @@ import { PERIODS } from './lib/time';
  * Everything is read-only, and results are capped so a chat can't pull huge tables (or rack up D1 reads).
  */
 
-const SERVER_VERSION = '1.0.0';
+const SERVER_VERSION = '1.1.0';
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const LATEST = '2025-06-18';
 
@@ -22,7 +23,9 @@ const INSTRUCTIONS = `Minilytics is the user's privacy-friendly web analytics wi
 - Money is in major units of the site's currency (e.g. 19.99 USD). Refunds are negative.
 - "visitors" are unique people, "sessions" are visits. Bounce = a visit with one pageview and no goal.
 - Filters (optional object) narrow everything to matching visits, e.g. {"source":"X"}, {"country":"DE"}, {"utm_campaign":"launch"}, {"page":"/pricing"}, {"goal":"signup"}. Use "" to match an empty value.
-- Prefer short periods and small limits; for "which X made money" use get_breakdown and sort by revenue.`;
+- Prefer short periods and small limits; for "which X made money" use get_breakdown and sort by revenue.
+- get_overview's series also lists, per bucket, who paid (customers) and the owner's chart notes (launches, posts on X/Reddit...), so traffic spikes can be explained.
+- Crawler traffic (Googlebot, GPTBot, ClaudeBot, ChatGPT-User...) is separate from human visitors: use get_bot_traffic. It is only recorded when the site's server reports it; 0 usually means that isn't set up (Settings & install → Bot analytics in the dashboard).`;
 
 // ---------- tool definitions (JSON Schema)
 
@@ -61,10 +64,16 @@ export const TOOLS = [
     name: 'get_overview',
     title: 'Traffic & revenue overview',
     description:
-      'Headline numbers for a period compared with the previous period of the same length: visitors, sessions, pageviews, bounce rate, average visit duration, revenue, payments, customers, conversion rate, revenue per visitor. Also a time series (hour/day/week/month buckets in site time) and how many people are online now.',
+      'Headline numbers for a period compared with the previous period of the same length: visitors, sessions, pageviews, bounce rate, average visit duration, revenue, payments, customers, conversion rate, revenue per visitor. Also a time series (hour/day/week/month buckets in site time) where each bucket has visitors, pageviews, revenue, payments, the customers who paid in it (customers: name and amount, up to 5; customerCount: all) and the owner\'s chart notes (notes: text, time, icon like x/reddit/launch, link). With compare=true each bucket also has prevVisitors for the matching bucket of the previous period (prevBucket). Plus how many people are online now.',
     inputSchema: {
       type: 'object',
-      properties: { site: SITE, ...RANGE_PROPS, granularity: { type: 'string', enum: ['hour', 'day', 'week', 'month'], description: 'Bucket size of the series (picked automatically if omitted).' }, filters: FILTERS },
+      properties: {
+        site: SITE,
+        ...RANGE_PROPS,
+        granularity: { type: 'string', enum: ['hour', 'day', 'week', 'month'], description: 'Bucket size of the series (picked automatically if omitted).' },
+        compare: { type: 'boolean', default: false, description: 'Add the previous period\'s visitors to each bucket of the series (prevVisitors), for side-by-side trends. Totals for the previous period are always included.' },
+        filters: FILTERS,
+      },
       required: ['site'],
       additionalProperties: false,
     },
@@ -148,6 +157,31 @@ export const TOOLS = [
       additionalProperties: false,
     },
     annotations: readOnly('Funnel conversion'),
+  },
+  {
+    name: 'get_bot_traffic',
+    title: 'Crawler traffic',
+    description:
+      'Requests from crawlers and AI bots (separate from human visitors): total requests, the bots (e.g. GPTBot, ClaudeBot, ChatGPT-User, Googlebot) with their category and how many pages each read, the most-crawled pages, a requests-per-bucket trend and the latest crawls. Only recorded when the site\'s server reports crawler requests to Minilytics; all zeros usually means that is not set up yet. Bot names come from user agents and are not verified.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        site: SITE,
+        ...RANGE_PROPS,
+        granularity: { type: 'string', enum: ['hour', 'day', 'week', 'month'], description: 'Bucket size of the trend (picked automatically if omitted).' },
+        group: {
+          type: 'string',
+          enum: ['answers', 'indexing', 'training', 'other'],
+          description: 'answers = AI assistants fetching a page for a user (ChatGPT-User, Claude-User, Perplexity-User); indexing = AI search and search engines; training = AI training crawlers (GPTBot, ClaudeBot, Bytespider); other = SEO tools, link previews, unknown bots.',
+        },
+        bots: { type: 'array', maxItems: 100, items: { type: 'string' }, description: 'Only these bot names, as returned in "bots".' },
+        pages: { type: 'array', maxItems: 100, items: { type: 'string' }, description: 'Only these paths, e.g. ["/pricing", "/llms.txt"].' },
+        limit: limit(20, 100),
+      },
+      required: ['site'],
+      additionalProperties: false,
+    },
+    annotations: readOnly('Crawler traffic'),
   },
 ] as const;
 
@@ -245,7 +279,7 @@ export async function callTool(env: Env, user: User, name: string, a: Args): Pro
 
   switch (name) {
     case 'get_overview': {
-      const o = await overview(ctxFor(env.DB, site, rangeQuery(a)));
+      const o = await overview(ctxFor(env.DB, site, rangeQuery(a)), { compare: a.compare === true });
       const keys = Object.keys(o.current) as (keyof typeof o.current)[];
       const shape = (k: typeof o.current) => {
         const h = humanize(k, d) as Record<string, number>;
@@ -260,6 +294,25 @@ export async function callTool(env: Env, user: User, name: string, a: Args): Pro
         change: Object.fromEntries(keys.map((k) => [k, change(o.current[k], o.previous[k])])),
         online_now: o.online,
         series: humanize(o.series, d),
+      };
+    }
+    case 'get_bot_traffic': {
+      let r: Awaited<ReturnType<typeof botSummary>>;
+      try {
+        r = await botSummary(env.DB, site, rangeQuery(a), { bots: a.bots, pages: a.pages, group: str(a.group) }, int(a.limit, 20, 100));
+      } catch (e) {
+        if (e instanceof BotFilterError) throw new ToolError(`${e.message}. group is one of ${Object.keys(BOT_GROUPS).join(', ')}; bots and pages are arrays of up to 100 strings.`);
+        throw e;
+      }
+      return {
+        site: base.site,
+        range: describeRange(site, r.range),
+        ...(r.total.requests === 0 ? { notes: 'No crawler requests recorded in this period. If there are none in any period, the site\'s server is probably not reporting them yet (dashboard: Settings & install → Bot analytics).' } : {}),
+        total: r.total,
+        bots: r.bots,
+        pages: r.pages,
+        trend: r.trend,
+        latest: humanize(r.recent, d),
       };
     }
     case 'get_breakdown': {
