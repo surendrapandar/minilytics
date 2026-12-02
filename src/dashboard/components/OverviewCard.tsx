@@ -7,6 +7,7 @@ import { NoteIcon, NotesModal } from './ChartNotes';
 import { Avatar } from './Icons';
 import { useDash } from '../lib/context';
 import { bucketLabel, fmtDuration, fmtNumber, fmtPct } from '../lib/format';
+import { tf, useT } from '../lib/i18n';
 
 type Metric = 'visitors' | 'revenue';
 
@@ -37,6 +38,7 @@ export function OverviewCard({
   /** Notes were added or removed; reload the overview. */
   onChanged: () => void;
 }) {
+  const t = useT();
   const { money, openVisitor } = useDash();
   const [noteFor, setNoteFor] = useState<{ bucket: string | null } | null>(null);
   const points = data?.series.length ?? 0;
@@ -48,12 +50,12 @@ export function OverviewCard({
 
   const kpis: { key: keyof Kpis | 'online'; label: string; value: string; invert?: boolean; metric?: Metric; dot?: string }[] = c
     ? [
-        { key: 'visitors', label: 'Visitors', value: fmtNumber(c.visitors), metric: 'visitors', dot: 'bg-visitors' },
-        { key: 'revenue', label: 'Revenue', value: money(c.revenue, true), metric: 'revenue', dot: 'bg-revenue' },
-        { key: 'conversionRate', label: 'Conversion rate', value: fmtPct(c.conversionRate, c.conversionRate >= 0.1 ? 0 : 2) },
-        { key: 'revenuePerVisitor', label: 'Revenue/visitor', value: money(c.revenuePerVisitor) },
-        { key: 'bounceRate', label: 'Bounce rate', value: fmtPct(c.bounceRate), invert: true },
-        { key: 'avgDuration', label: 'Session time', value: fmtDuration(c.avgDuration) },
+        { key: 'visitors', label: t('common.visitors'), value: fmtNumber(c.visitors), metric: 'visitors', dot: 'bg-visitors' },
+        { key: 'revenue', label: t('common.revenue'), value: money(c.revenue, true), metric: 'revenue', dot: 'bg-revenue' },
+        { key: 'conversionRate', label: t('ov.conversion'), value: fmtPct(c.conversionRate, c.conversionRate >= 0.1 ? 0 : 2) },
+        { key: 'revenuePerVisitor', label: t('ov.revPerVisitor'), value: money(c.revenuePerVisitor) },
+        { key: 'bounceRate', label: t('ov.bounce'), value: fmtPct(c.bounceRate), invert: true },
+        { key: 'avgDuration', label: t('ov.sessionTime'), value: fmtDuration(c.avgDuration) },
       ]
     : [];
 
@@ -67,7 +69,7 @@ export function OverviewCard({
             key={k.key}
             className={`p-4 text-left transition-colors ${k.metric ? 'hover:bg-zinc-50/80' : 'cursor-default'}`}
             onClick={() => k.metric && setHidden((h) => ({ ...h, [k.metric!]: !h[k.metric!] }))}
-            title={k.metric ? 'Show/hide on chart' : undefined}
+            title={k.metric ? t('ov.showHide') : undefined}
           >
             <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
               {k.dot && <span className={`h-2 w-2 rounded-full ${k.dot} ${hidden[k.metric!] ? 'opacity-25' : ''}`} />}
@@ -80,31 +82,31 @@ export function OverviewCard({
           </button>
         ))}
         {data && (
-          <button className="p-4 text-left transition-colors hover:bg-zinc-50/80" onClick={onLive} title="Open the live map (M)">
+          <button className="p-4 text-left transition-colors hover:bg-zinc-50/80" onClick={onLive} title={t('ov.liveTitle')}>
             <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-              Online <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+              {t('ov.online')} <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
             </div>
             <div className="mt-1 text-2xl font-bold tracking-tight text-zinc-900">{data.online}</div>
-            <div className="mt-0.5 text-xs font-medium text-indigo-600">View map →</div>
+            <div className="mt-0.5 text-xs font-medium text-indigo-600">{t('ov.viewMap')}</div>
           </button>
         )}
         {!data && <div className="col-span-full h-[98px] animate-pulse bg-zinc-50" />}
       </div>
 
       <div className="flex items-center justify-end gap-2 px-4 pt-4">
-        <button className="btn" onClick={() => setNoteFor({ bucket: null })} disabled={!data} title="Pin a note to a date on the chart">
-          + Note
+        <button className="btn" onClick={() => setNoteFor({ bucket: null })} disabled={!data} title={t('ov.noteTitle')}>
+          {t('ov.note')}
         </button>
         <button
           className={`btn ${compare ? 'border-zinc-400 text-zinc-900' : ''}`}
           onClick={() => setCompare(!compare)}
           aria-pressed={compare}
-          title="Show the previous period as a dashed line"
+          title={t('ov.prevTitle')}
         >
           <svg width="16" height="2" aria-hidden>
             <line x1="0" y1="1" x2="16" y2="1" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2" />
           </svg>
-          Previous period
+          {t('ov.prevPeriod')}
         </button>
       </div>
 
@@ -159,17 +161,17 @@ export function OverviewCard({
                   return (
                     <div className="card min-w-[200px] max-w-[280px] border border-zinc-200 bg-surface/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur">
                       <div className="mb-2 font-semibold text-zinc-900">{bucketLabel(d.bucket, g, true)}</div>
-                      <Row color="bg-indigo-500" label="Visitors" value={fmtNumber(d.visitors)} />
+                      <Row color="bg-indigo-500" label={t('common.visitors')} value={fmtNumber(d.visitors)} />
                       {compare && d.prevVisitors != null && (
                         <Row
                           color="bg-zinc-400"
-                          label={d.prevBucket ? `Visitors (${bucketLabel(d.prevBucket, g, true)})` : 'Previous'}
+                          label={d.prevBucket ? `${t('common.visitors')} (${bucketLabel(d.prevBucket, g, true)})` : t('ov.previous')}
                           value={fmtNumber(d.prevVisitors)}
                         />
                       )}
-                      <Row color="bg-zinc-300" label="Pageviews" value={fmtNumber(d.pageviews)} />
-                      <Row color="bg-emerald-500" label="Revenue" value={money(d.revenue)} />
-                      {d.payments > 0 && <Row color="bg-emerald-200" label="Payments" value={String(d.payments)} />}
+                      <Row color="bg-zinc-300" label={t('ov.pageviews')} value={fmtNumber(d.pageviews)} />
+                      <Row color="bg-emerald-500" label={t('common.revenue')} value={money(d.revenue)} />
+                      {d.payments > 0 && <Row color="bg-emerald-200" label={t('ov.payments')} value={String(d.payments)} />}
                       {d.customers.length > 0 && (
                         <div className="mt-2 space-y-1 border-t border-zinc-100 pt-2">
                           {d.customers.map((cu) => (
@@ -180,7 +182,7 @@ export function OverviewCard({
                             </div>
                           ))}
                           {d.customerCount > d.customers.length && (
-                            <div className="text-zinc-400">+{d.customerCount - d.customers.length} more</div>
+                            <div className="text-zinc-400">{tf('ov.more', { n: d.customerCount - d.customers.length })}</div>
                           )}
                         </div>
                       )}

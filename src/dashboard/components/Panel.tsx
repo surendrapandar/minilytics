@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { usePref } from '../lib/prefs';
 import { qs, type BreakdownRow } from '../lib/api';
 import { useDash } from '../lib/context';
+import { t, tf, useT } from '../lib/i18n';
 import { countryName, fmtNumber, fmtPct } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { BrowserIcon, ChannelIcon, DeviceIcon, Favicon, Flag, OSIcon, SourceIcon } from './Icons';
@@ -30,7 +31,7 @@ export function renderLabel(dim: string, row: Pick<BreakdownRow, 'label' | 'extr
       return (
         <>
           <SourceIcon source={l} domain={row.extra} />
-          {text(l ?? 'Direct/None')}
+          {text(l ?? t('common.directNone'))}
         </>
       );
     case 'country':
@@ -45,7 +46,7 @@ export function renderLabel(dim: string, row: Pick<BreakdownRow, 'label' | 'extr
       return (
         <>
           <Flag cc={row.extra ?? null} />
-          {text(l ?? 'Unknown')}
+          {text(l ?? t('common.unknown'))}
         </>
       );
     case 'browser':
@@ -89,11 +90,12 @@ export function renderLabel(dim: string, row: Pick<BreakdownRow, 'label' | 'extr
       );
     }
     default:
-      return text(l ?? <span className="text-stone-400">(none)</span>);
+      return text(l ?? <span className="text-stone-400">{t('common.none')}</span>);
   }
 }
 
 function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; dim: string; tab: TabDef; sort: 'visitors' | 'revenue'; limit?: number; onPick?: (r: BreakdownRow) => void }) {
+  const t = useT();
   const { money } = useDash();
   const sorted = useMemo(() => [...rows].sort((a, b) => (b[sort] ?? 0) - (a[sort] ?? 0) || b.visitors - a.visitors), [rows, sort]);
   const shown = limit ? sorted.slice(0, limit) : sorted;
@@ -123,13 +125,13 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
               {sort === 'revenue' ? money(r.revenue, true) : fmtNumber(r.visitors)}
             </div>
             <div className="pointer-events-none absolute left-1/2 top-full z-30 mt-1 hidden w-60 -translate-x-1/2 keep-light rounded-lg bg-zinc-950 px-3 py-2 text-xs text-white shadow-xl group-hover:block border border-zinc-800">
-              <div className="mb-1 truncate font-medium text-zinc-100">{r.label ?? '(none)'}</div>
-              <div className="flex justify-between"><span className="text-zinc-400">Visitors</span>{fmtNumber(r.visitors)}</div>
-              {r.pageviews !== undefined && dim === 'page' && <div className="flex justify-between"><span className="text-zinc-400">Pageviews</span>{fmtNumber(r.pageviews)}</div>}
-              <div className="flex justify-between"><span className="text-zinc-400">Revenue</span>{money(r.revenue)}</div>
-              <div className="flex justify-between"><span className="text-zinc-400">Customers</span>{r.customers}</div>
-              <div className="flex justify-between"><span className="text-zinc-400">Conversion</span>{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</div>
-              {tab.filter && <div className="mt-1 text-zinc-400 text-[10px]">Click to filter</div>}
+              <div className="mb-1 truncate font-medium text-zinc-100">{r.label ?? t('common.none')}</div>
+              <div className="flex justify-between"><span className="text-zinc-400">{t('common.visitors')}</span>{fmtNumber(r.visitors)}</div>
+              {r.pageviews !== undefined && dim === 'page' && <div className="flex justify-between"><span className="text-zinc-400">{t('ov.pageviews')}</span>{fmtNumber(r.pageviews)}</div>}
+              <div className="flex justify-between"><span className="text-zinc-400">{t('common.revenue')}</span>{money(r.revenue)}</div>
+              <div className="flex justify-between"><span className="text-zinc-400">{t('panel.customers')}</span>{r.customers}</div>
+              <div className="flex justify-between"><span className="text-zinc-400">{t('panel.conversion')}</span>{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</div>
+              {tab.filter && <div className="mt-1 text-zinc-400 text-[10px]">{t('panel.clickToFilter')}</div>}
             </div>
           </div>
         );
@@ -139,6 +141,7 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
 }
 
 export function Panel({ tabs }: { tabs: TabDef[] }) {
+  const t = useT();
   const { site, q, reloadKey, addFilter, money } = useDash();
   const [saved, setActive] = usePref(`ml_tab_${tabs[0].dim}`, tabs[0].dim);
   const active = tabs.some((t) => t.dim === saved) ? saved : tabs[0].dim;
@@ -160,42 +163,42 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
     <div className="card flex min-w-0 flex-col p-4 lg:min-h-[540px] border border-zinc-200/80 shadow-sm">
       <div className="flex items-center justify-between gap-2 pb-3">
         <div className="tabs min-w-0 overflow-x-auto">
-          {tabs.map((t) => (
-            <button key={t.dim} className={`tab whitespace-nowrap ${t.dim === active ? 'tab-active' : ''}`} onClick={() => setActive(t.dim)}>
-              {t.label}
+          {tabs.map((tb) => (
+            <button key={tb.dim} className={`tab whitespace-nowrap ${tb.dim === active ? 'tab-active' : ''}`} onClick={() => setActive(tb.dim)}>
+              {t(tb.label)}
             </button>
           ))}
         </div>
         <button
           className="flex shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-zinc-600 hover:text-zinc-900 transition-colors"
           onClick={() => setSort((s) => (s === 'visitors' ? 'revenue' : 'visitors'))}
-          title="Sort by visitors or revenue"
+          title={t('panel.sortTitle')}
         >
-          <span>{sort === 'visitors' ? 'Visitors' : 'Revenue'}</span>
+          <span>{sort === 'visitors' ? t('common.visitors') : t('common.revenue')}</span>
           <span className="text-zinc-400">↕</span>
         </button>
       </div>
       <div className={`flex-1 ${loading && !data ? 'animate-pulse' : ''}`}>
         {error && <p className="p-3 text-xs text-red-600">{error}</p>}
-        {data && data.length === 0 && <p className="p-6 text-center text-xs text-zinc-400">No data for this period</p>}
+        {data && data.length === 0 && <p className="p-6 text-center text-xs text-zinc-400">{t('panel.noData')}</p>}
         {data && <Bars rows={data} dim={active} tab={tab} sort={sort} limit={10} onPick={pick} />}
       </div>
       {data && data.length > 10 && (
         <button className="mx-auto mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-800 transition-colors" onClick={() => setDetails(true)}>
-          Show all ({data.length}) →
+          {tf('panel.showAll', { n: data.length })}
         </button>
       )}
-      <Modal open={details} onClose={() => setDetails(false)} title={tab.label} width="max-w-3xl">
-        <input className="input mb-4" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+      <Modal open={details} onClose={() => setDetails(false)} title={t(tab.label)} width="max-w-3xl">
+        <input className="input mb-4" placeholder={t('common.search')} value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-zinc-100 text-left text-zinc-400 font-medium pb-2">
-                <th className="pb-2 font-medium">{tab.label}</th>
-                <th className="pb-2 text-right font-medium">Visitors</th>
-                <th className="pb-2 text-right font-medium">Revenue</th>
-                <th className="pb-2 text-right font-medium">Conv.</th>
-                <th className="pb-2 text-right font-medium">Rev/visitor</th>
+                <th className="pb-2 font-medium">{t(tab.label)}</th>
+                <th className="pb-2 text-right font-medium">{t('common.visitors')}</th>
+                <th className="pb-2 text-right font-medium">{t('common.revenue')}</th>
+                <th className="pb-2 text-right font-medium">{t('panel.conv')}</th>
+                <th className="pb-2 text-right font-medium">{t('panel.revPerVisitor')}</th>
               </tr>
             </thead>
             <tbody>

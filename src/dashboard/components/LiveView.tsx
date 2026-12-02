@@ -5,6 +5,7 @@ import { displayName, persona } from '../../shared/names';
 import { api } from '../lib/api';
 import { useDash } from '../lib/context';
 import { countryName, flag, fmtAgo } from '../lib/format';
+import { getLang, tf, useT } from '../lib/i18n';
 import { playPayment, playVisitor, unlockAudio } from '../lib/sounds';
 import { DeviceIcon, Favicon, Flag, SourceIcon } from './Icons';
 
@@ -101,7 +102,21 @@ function markerElement(v: LiveVisitor, onClick: () => void): HTMLElement {
   return wrap;
 }
 
+// ---- map label language
+// OpenFreeMap tiles carry per-language names on the `place` layer
+// (name:zh / name:ja / name:ko / name:fr / name:de / name:ru plus the
+// always-present name_en and name). Override the style's default
+// latin+local text-field so country/city labels follow the panel
+// language: name:<lang> -> name_en -> name (never blank).
+function labelField(lang: string): unknown {
+  return lang === 'en'
+    ? ['coalesce', ['get', 'name_en'], ['get', 'name']]
+    : ['coalesce', ['get', `name:${lang}`], ['get', 'name_en'], ['get', 'name']];
+}
+
 export default function LiveView({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const lang = getLang();
   const { site, money, openVisitor } = useDash();
   const rootRef = useRef<HTMLDivElement>(null);
   const mapEl = useRef<HTMLDivElement>(null);
@@ -152,6 +167,26 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
   const projectionRef = useRef(projection);
   projectionRef.current = projection;
 
+  // Re-apply the label language after every style load (initial load and
+  // light/dark setStyle) and whenever the panel language changes.
+  const applyLabelLanguage = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const field = labelField(getLang());
+    try {
+      for (const l of map.getStyle().layers) {
+        if (l.type === 'symbol' && (l as { 'source-layer'?: string })['source-layer'] === 'place') {
+          map.setLayoutProperty(l.id, 'text-field', field as never);
+        }
+      }
+    } catch {}
+  }, []);
+  const applyLabelsRef = useRef(applyLabelLanguage);
+  applyLabelsRef.current = applyLabelLanguage;
+  useEffect(() => {
+    applyLabelLanguage();
+  }, [lang, applyLabelLanguage]);
+
   // ---- map setup
   useEffect(() => {
     if (!mapEl.current) return;
@@ -169,6 +204,7 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
       } catch {}
     };
     map.on('style.load', applyProjection);
+    map.on('style.load', () => applyLabelsRef.current());
     const stop = () => (interacting.current = Date.now());
     map.on('mousedown', stop);
     map.on('touchstart', stop);
@@ -294,12 +330,12 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold">
             <Favicon domain={site.domain} size={18} /> {site.name}
-            <span className={`text-xs font-medium uppercase tracking-wider ${muted}`}>· Real-time</span>
+            <span className={`text-xs font-medium uppercase tracking-wider ${muted}`}>· {t('live.realTime')}</span>
           </div>
           <div className="flex items-center">
             <button
               className={btn}
-              title={sound ? 'Sound on' : 'Sound off'}
+              title={sound ? t('live.soundOn') : t('live.soundOff')}
               onClick={() => {
                 unlockAudio();
                 setSound((s) => !s);
@@ -307,38 +343,38 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
             >
               {sound ? '🔔' : '🔕'}
             </button>
-            <button className={`${btn} text-xs font-semibold`} title="3D globe / 2D map" onClick={() => setProjection((p) => (p === 'globe' ? 'mercator' : 'globe'))}>
+            <button className={`${btn} text-xs font-semibold`} title={t('live.globeMap')} onClick={() => setProjection((p) => (p === 'globe' ? 'mercator' : 'globe'))}>
               {projection === 'globe' ? '2D' : '3D'}
             </button>
-            <button className={btn} title="Light / dark map" onClick={() => setStyle((s) => (s === 'light' ? 'dark' : 'light'))}>
+            <button className={btn} title={t('live.lightDark')} onClick={() => setStyle((s) => (s === 'light' ? 'dark' : 'light'))}>
               {dark ? '☀️' : '🌙'}
             </button>
             <button
               className={btn}
-              title="Fullscreen"
+              title={t('live.fullscreen')}
               onClick={() => (document.fullscreenElement ? document.exitFullscreen() : rootRef.current?.requestFullscreen())}
             >
               ⛶
             </button>
-            <button className={btn} title="Close (Esc)" onClick={onClose}>
+            <button className={btn} title={t('live.close')} onClick={onClose}>
               ✕
             </button>
           </div>
         </div>
         <div className="mt-2 flex items-center gap-2 text-sm">
           <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
-          <b>{visitors.length}</b> visitor{visitors.length === 1 ? '' : 's'} on <span className="font-medium">{site.domain}</span>
+          {visitors.length === 1 ? tf('live.visitorOn', { n: visitors.length, domain: site.domain }) : tf('live.visitorsOn', { n: visitors.length, domain: site.domain })}
         </div>
         {visitors.length > 0 && (
           <div className="mt-3 space-y-1.5 text-xs">
-            <Chips label="Referrers" muted={muted} items={summary.referrers.map(([k, n]) => [<SourceIcon key="i" source={k} size={14} />, k, n])} />
-            <Chips label="Countries" muted={muted} items={summary.countries.map(([k, n]) => [<Flag key="i" cc={k} size={14} />, countryName(k), n])} />
-            <Chips label="Devices" muted={muted} items={summary.devices.map(([k, n]) => [<DeviceIcon key="i" name={k} size={14} />, k, n])} />
+            <Chips label={t('live.referrers')} muted={muted} items={summary.referrers.map(([k, n]) => [<SourceIcon key="i" source={k} size={14} />, k, n])} />
+            <Chips label={t('live.countries')} muted={muted} items={summary.countries.map(([k, n]) => [<Flag key="i" cc={k} size={14} />, countryName(k), n])} />
+            <Chips label={t('live.devices')} muted={muted} items={summary.devices.map(([k, n]) => [<DeviceIcon key="i" name={k} size={14} />, k, n])} />
           </div>
         )}
         {summary.unplaced > 0 && (
           <p className={`mt-2 text-[11px] ${muted}`}>
-            {summary.unplaced} visitor{summary.unplaced > 1 ? 's' : ''} without a location (arrived before the globe was added) not shown on the map.
+            {tf('live.withoutLocation', { n: summary.unplaced })}
           </p>
         )}
         {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
@@ -346,10 +382,10 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
 
       {/* Live event feed */}
       <div className={`absolute bottom-3 left-3 max-h-[45vh] w-[min(380px,calc(100%-24px))] overflow-y-auto rounded-2xl border p-2 shadow-xl backdrop-blur ${panel}`}>
-        {!data && <p className={`p-3 text-sm ${muted}`}>Connecting…</p>}
-        {data && data.feed.length === 0 && <p className={`p-3 text-sm ${muted}`}>No activity in the last 30 minutes.</p>}
+        {!data && <p className={`p-3 text-sm ${muted}`}>{t('live.connecting')}</p>}
+        {data && data.feed.length === 0 && <p className={`p-3 text-sm ${muted}`}>{t('live.noActivity')}</p>}
         {data?.feed.map((f) => {
-          const who = f.visitor_id ? displayName(f.visitor_id, f.name) : f.name ?? 'Someone';
+          const who = f.visitor_id ? displayName(f.visitor_id, f.name) : f.name ?? t('live.someone');
           return (
             <button
               key={f.id}
@@ -364,26 +400,14 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
                 {f.country && (
                   <span className={muted}>
                     {' '}
-                    from {flag(f.country)} {countryName(f.country)}
+                    {tf('live.from', { country: '' })} {flag(f.country)} {countryName(f.country)}
                   </span>
                 )}{' '}
-                {f.type === 'pageview' && (
-                  <>
-                    visited <code className="font-medium">{f.label}</code>
-                  </>
-                )}
-                {f.type === 'goal' && (
-                  <>
-                    completed <span className="font-medium text-violet-500">{f.label}</span>
-                  </>
-                )}
-                {f.type === 'payment' && (
-                  <>
-                    made a <span className="font-semibold text-emerald-500">{money(f.amount ?? 0)}</span> payment
-                  </>
-                )}
-                {f.type === 'refund' && <>was refunded {money(Math.abs(f.amount ?? 0))}</>}
-                <span className={`block text-[11px] ${muted}`}>{fmtAgo(Date.now() - f.ts)} ago</span>
+                {f.type === 'pageview' && <>{tf('live.visited', { label: f.label ?? '' })}</>}
+                {f.type === 'goal' && <>{tf('live.completed', { label: f.label ?? '' })}</>}
+                {f.type === 'payment' && <>{tf('live.madePayment', { amount: money(f.amount ?? 0) })}</>}
+                {f.type === 'refund' && <>{tf('live.wasRefunded', { amount: money(Math.abs(f.amount ?? 0)) })}</>}
+                <span className={`block text-[11px] ${muted}`}>{fmtAgo(Date.now() - f.ts)}</span>
               </span>
             </button>
           );
