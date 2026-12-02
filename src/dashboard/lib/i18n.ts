@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { savePref } from './prefs';
+import { loadPref, savePref } from './prefs';
 
 /**
  * Dashboard languages: English is the baseline; every other language must provide
@@ -3660,11 +3660,12 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 // A language the user picked by hand wins over the browser language and is remembered.
+// savePref stores JSON (e.g. `"ja"` with quotes), so the saved value must be read
+// back through loadPref, which JSON-parses it. Reading the raw string here used to
+// never match any language and silently fell back to the browser language on reload.
 let current: Lang = (() => {
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    if (saved && (LANGS as { value: string }[]).some((l) => l.value === saved)) return saved as Lang;
-  } catch {}
+  const saved = loadPref<string | null>(LANG_KEY, null);
+  if (saved && (LANGS as { value: string }[]).some((l) => l.value === saved)) return saved as Lang;
   return detectLang(typeof navigator !== 'undefined' ? navigator.language : null);
 })();
 

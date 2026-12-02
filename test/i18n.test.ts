@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { allKeys, detectLang, dictFor, setLang, t, tf, type Lang } from '../src/dashboard/lib/i18n';
+import { describe, expect, it, vi } from 'vitest';
+import { allKeys, detectLang, dictFor, getLang, setLang, t, tf, type Lang } from '../src/dashboard/lib/i18n';
 
 const LANGS: Lang[] = ['en', 'zh', 'ja', 'ko', 'fr', 'de', 'ru'];
 
@@ -78,5 +78,65 @@ describe('translation runtime', () => {
     setLang('ru');
     expect(tf('time.hours', { n: 2 })).toBe('2 ч. назад');
     setLang('en');
+  });
+});
+
+describe('language persistence', () => {
+  it('survives a reload: save once, re-import, language is kept', async () => {
+    // Regression test: setLang stores via savePref (JSON.stringify, so the
+    // stored value is `"ja"` with quotes). The module used to read the raw
+    // string back and compare it with 'ja', which never matched, so every
+    // reload fell back to the browser language.
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    // Browser language is English: if the saved value were ignored, the
+    // re-imported module would come back as 'en', not 'ja'.
+    vi.stubGlobal('navigator', { language: 'en-US' });
+    try {
+      vi.resetModules();
+      const before = await import('../src/dashboard/lib/i18n');
+      expect(before.getLang()).toBe('en');
+      before.setLang('ja');
+      expect(before.getLang()).toBe('ja');
+      expect(store.get('ml_lang')).toBe('"ja"');
+      // Simulate a page refresh: fresh module instance, same storage.
+      vi.resetModules();
+      const after = await import('../src/dashboard/lib/i18n');
+      expect(after.getLang()).toBe('ja');
+      expect(after.t('common.save')).toBe('保存');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it('falls back to the browser language when nothing valid is stored', async () => {
+    const store = new Map<string, string>([['ml_lang', '"xx"']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    vi.stubGlobal('navigator', { language: 'ja-JP' });
+    try {
+      vi.resetModules();
+      const m = await import('../src/dashboard/lib/i18n');
+      expect(m.getLang()).toBe('ja');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   });
 });
