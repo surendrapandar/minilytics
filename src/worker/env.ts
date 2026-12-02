@@ -46,6 +46,8 @@ export interface Site {
   stripe_webhook_secret?: string | null;
   polar_webhook_secret?: string | null;
   polar_product_ids?: string | null;
+  /** Set while the public read-only dashboard is on (/share/<token>). */
+  share_token?: string | null;
 }
 
 /** A site plus its owner's plan, used to stop recording when a hosted plan lapses. */

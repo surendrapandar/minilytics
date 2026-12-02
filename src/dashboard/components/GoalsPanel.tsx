@@ -10,13 +10,17 @@ import { Avatar, BrowserIcon, DeviceIcon, Flag, OSIcon, SourceIcon } from './Ico
 type Tab = 'goal' | 'funnel' | 'user' | 'journey';
 
 export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
-  const [tab, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
+  const { shared } = useDash();
+  const [saved, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
   const [search, setSearch] = useState('');
+  // Users and Journey list people (names, emails, what they paid), so a public link only gets the aggregates.
+  const tabs: Tab[] = shared ? ['goal', 'funnel'] : ['goal', 'funnel', 'user', 'journey'];
+  const tab = tabs.includes(saved) ? saved : 'goal';
   return (
     <div className="card p-4 border border-zinc-200/80 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <div className="tabs">
-          {(['goal', 'funnel', 'user', 'journey'] as const).map((t) => (
+          {tabs.map((t) => (
             <button key={t} className={`tab capitalize ${tab === t ? 'tab-active' : ''}`} onClick={() => setTab(t)}>
               {t === 'journey' ? 'Journey' : t === 'user' ? 'Users' : t === 'goal' ? 'Goals' : 'Funnel'}
             </button>
@@ -35,9 +39,10 @@ export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
 }
 
 function Goals({ totalVisitors }: { totalVisitors: number }) {
-  const { site, q, reloadKey, money, addFilter } = useDash();
-  const { data } = useApi<BreakdownRow[]>(`/api/sites/${site.id}/breakdown?${qs(q, { dim: 'goal' })}`, reloadKey);
+  const { base, shared, q, reloadKey, money, addFilter } = useDash();
+  const { data } = useApi<BreakdownRow[]>(`${base}/breakdown?${qs(q, { dim: 'goal' })}`, reloadKey);
   if (!data) return <div className="h-40 animate-pulse" />;
+  if (!data.length && shared) return <div className="p-8 text-center text-sm text-stone-500">No goals in this period.</div>;
   if (!data.length)
     return (
       <div className="p-8 text-center text-sm text-stone-500">
@@ -78,18 +83,19 @@ interface FunnelDef {
 }
 
 function Funnels() {
-  const { site, q, reloadKey } = useDash();
+  const { site, base, shared, q, reloadKey } = useDash();
   const [version, setVersion] = useState(0);
-  const { data: funnels } = useApi<FunnelDef[]>(`/api/sites/${site.id}/funnels`, version);
+  const { data: funnels } = useApi<FunnelDef[]>(`${base}/funnels`, version);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const current = funnels?.find((f) => f.id === selected) ?? funnels?.[0];
   const { data: stats } = useApi<(FunnelDef['steps'][0] & { visitors: number })[]>(
-    current ? `/api/sites/${site.id}/funnels/${current.id}/stats?${qs(q)}` : null,
+    current ? `${base}/funnels/${current.id}/stats?${qs(q)}` : null,
     reloadKey + version,
   );
 
   if (!funnels) return <div className="h-40 animate-pulse" />;
+  if (shared && !funnels.length) return <div className="p-8 text-center text-sm text-stone-500">No funnels yet.</div>;
   if (creating || !funnels.length)
     return (
       <FunnelForm
@@ -113,10 +119,12 @@ function Funnels() {
             </option>
           ))}
         </select>
-        <button className="btn py-1.5" onClick={() => setCreating(true)}>
-          + New funnel
-        </button>
-        {current && (
+        {!shared && (
+          <button className="btn py-1.5" onClick={() => setCreating(true)}>
+            + New funnel
+          </button>
+        )}
+        {current && !shared && (
           <button
             className="btn py-1.5 text-red-600"
             onClick={async () => {

@@ -21,6 +21,7 @@ import { parseDay } from './lib/time';
 
 import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 import { flushPushAfter, pushRoutes } from './push';
+import { newShareToken, shareRoutes } from './share';
 
 const app = new Hono<AppEnv>();
 const MAX_FAILURES = 10;
@@ -134,6 +135,10 @@ app.get('/api/auth/me', async (c) => {
   if (user) c.executionCtx.waitUntil(rememberOwnerDevice(c, user).catch(() => {}));
   return c.json({ loggedIn: !!user, hosted: isHosted(c.env), user });
 });
+
+// ---------- public dashboards (read-only, no login; see share.ts)
+
+app.route('/api/share', shareRoutes);
 
 // ---------- billing (hosted mode)
 
@@ -305,6 +310,15 @@ app.post('/api/sites/:id/rotate-key', async (c) => {
   return c.json({ api_key: key });
 });
 
+// Turn the public dashboard link on or off. Off forgets the token, so a link shared earlier stops working for good.
+app.post('/api/sites/:id/share', async (c) => {
+  const b = await c.req.json<{ enabled?: boolean }>().catch(() => ({}) as { enabled?: boolean });
+  const site = c.get('site');
+  const token = b.enabled ? (site.share_token ?? newShareToken()) : null;
+  await c.env.DB.prepare('UPDATE sites SET share_token = ? WHERE id = ?').bind(token, site.id).run();
+  return c.json({ share_token: token });
+});
+
 app.delete('/api/sites/:id', async (c) => {
   const id = c.get('site').id;
   await c.env.DB.batch(
@@ -438,7 +452,7 @@ app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // Static files are served before the Worker runs. What reaches here is a client-side route, or a page that doesn't exist.
 const PUBLIC_PAGES = /^\/(terms|privacy|refund)\/?$/;
-const APP_PAGES = /^\/(billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
+const APP_PAGES = /^\/(billing(\/.*)?|site\/[\w-]+(\/settings)?\/?|share\/[a-z0-9]+\/?)$/;
 
 app.all('*', async (c) => {
   const path = new URL(c.req.url).pathname;

@@ -186,6 +186,26 @@ for (const g of ['hour', 'day', 'week', 'month']) {
 const rt = (await call(`/api/sites/${site.id}/realtime`)).body;
 assert(rt.visitors.some((v) => v.visitor_id === vid) && rt.feed.some((f) => f.type === 'payment'), `live view: ${rt.visitors.length} online, ${rt.feed.length} recent events`);
 
+// 5. Public dashboard link: read-only, anonymous, revocable
+const anon = (path) => fetch(BASE + path).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+assert((await anon('/api/share/notatoken000000000/overview?period=today')).status === 404, 'unknown share link is refused');
+const token = (await call(`/api/sites/${site.id}/share`, { method: 'POST', body: JSON.stringify({ enabled: true }) })).body.share_token;
+assert(/^[a-z0-9]{32}$/.test(token), 'sharing on issues a token');
+assert((await call(`/api/sites/${site.id}/share`, { method: 'POST', body: JSON.stringify({ enabled: true }) })).body.share_token === token, 'turning it on again keeps the link');
+const sharedInfo = (await anon(`/api/share/${token}/site`)).body;
+assert(sharedInfo.name === 'Smoke' && !('api_key' in sharedInfo), 'shared site info hides the API key');
+const sharedOv = await anon(`/api/share/${token}/overview?period=today`);
+assert(sharedOv.status === 200 && sharedOv.body.current.revenue > 0, 'shared overview works without login');
+assert(sharedOv.body.series.every((p) => p.customers.every((x) => x.name === null && x.visitor === null)), 'shared chart hides customer names');
+assert((await anon(`/api/share/${token}/breakdown?period=today&dim=source`)).status === 200, 'shared breakdown works');
+const sharedRt = (await anon(`/api/share/${token}/realtime`)).body;
+assert(sharedRt.visitors.length > 0 && sharedRt.visitors.every((v) => !v.name && !v.email) && sharedRt.feed.every((f) => !f.name), 'shared live map is anonymous');
+assert((await anon(`/api/share/${token}/customers?period=today`)).status === 404, 'shared link has no customer list');
+assert((await anon(`/api/share/${token}/visitors/${vid}`)).status === 404, 'shared link has no visitor profiles');
+assert((await fetch(`${BASE}/share/${token}`)).status === 200, 'shared page loads');
+await call(`/api/sites/${site.id}/share`, { method: 'POST', body: JSON.stringify({ enabled: false }) });
+assert((await anon(`/api/share/${token}/overview?period=today`)).status === 404, 'turning sharing off kills the link');
+
 await call(`/api/sites/${site.id}`, { method: 'DELETE' });
 assert((await call(`/api/sites/${site.id}`)).status === 404, 'site deleted');
 console.log('\nAll smoke tests passed');

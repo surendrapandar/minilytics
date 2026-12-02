@@ -32,7 +32,7 @@ export function NotesModal({
   withTime: boolean;
   onChanged: () => void;
 }) {
-  const { site } = useDash();
+  const { site, shared } = useDash();
   const [date, setDate] = useState(defaultDate ?? dayInTz(Date.now(), site.timezone));
   const [time, setTime] = useState('');
   const [text, setText] = useState('');
@@ -76,7 +76,7 @@ export function NotesModal({
   return (
     <Modal open={open} onClose={onClose} title={notes.length ? 'Notes' : 'Add a note'} width="max-w-md">
       {notes.length > 0 && (
-        <ul className="mb-5 space-y-2">
+        <ul className={`space-y-2 ${shared ? '' : 'mb-5'}`}>
           {notes.map((n) => (
             <li key={n.id} className="flex items-start gap-3 rounded-lg border border-zinc-100 p-3">
               <NoteIcon icon={n.icon} size={18} />
@@ -91,14 +91,16 @@ export function NotesModal({
                   )}
                 </div>
               </div>
-              <button className="text-xs text-zinc-400 hover:text-red-500" onClick={() => remove(n.id)} aria-label="Delete note">
-                Delete
-              </button>
+              {!shared && (
+                <button className="text-xs text-zinc-400 hover:text-red-500" onClick={() => remove(n.id)} aria-label="Delete note">
+                  Delete
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
-      <form onSubmit={add} className="space-y-3">
+      {!shared && <form onSubmit={add} className="space-y-3">
         <div className="flex gap-2">
           <label className="flex-1 text-xs font-medium text-zinc-600">
             Date
@@ -156,7 +158,7 @@ export function NotesModal({
             {busy ? 'Saving…' : 'Add note'}
           </button>
         </div>
-      </form>
+      </form>}
     </Modal>
   );
 }

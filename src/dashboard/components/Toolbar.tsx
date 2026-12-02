@@ -83,7 +83,8 @@ export function Toolbar({
   compact = false,
 }: {
   site: Site;
-  sites: Site[];
+  /** Omitted on a public link: no way back to the owner's websites, and the site name isn't a switcher. */
+  sites?: Site[];
   q: Query;
   update: (p: Partial<Query>) => void;
   overview: Overview | null;
@@ -121,8 +122,14 @@ export function Toolbar({
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${compact ? 'max-sm:gap-1.5' : ''}`}>
-      <BackButton to="/" label="" className="btn h-9 w-9 justify-center px-0 text-zinc-600" />
-      <Dropdown
+      {!sites && (
+        <div className="flex h-9 items-center gap-2 rounded-lg border border-zinc-200 bg-surface px-3 text-xs font-semibold text-zinc-900 shadow-sm">
+          <Favicon domain={site.domain} size={18} />
+          <span className={`truncate ${compact ? 'max-w-[180px] max-sm:max-w-[96px]' : 'max-w-[180px]'}`}>{site.name}</span>
+        </div>
+      )}
+      {sites && <BackButton to="/" label="" className="btn h-9 w-9 justify-center px-0 text-zinc-600" />}
+      {sites && <Dropdown
         button={
           <button className="btn h-9 px-3 text-xs font-semibold text-zinc-900 border-zinc-200">
             <Favicon domain={site.domain} size={18} />
@@ -156,7 +163,7 @@ export function Toolbar({
             </button>
           </>
         )}
-      </Dropdown>
+      </Dropdown>}
 
       {/* On phones the date controls get their own full-width row, unless the bar is stuck (then it stays one row). */}
       <div className={`flex h-9 items-stretch justify-between rounded-lg border border-zinc-200 bg-surface shadow-sm ${compact ? '' : 'max-sm:order-last max-sm:flex-1'}`}>

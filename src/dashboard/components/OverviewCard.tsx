@@ -37,7 +37,7 @@ export function OverviewCard({
   /** Notes were added or removed; reload the overview. */
   onChanged: () => void;
 }) {
-  const { money, openVisitor } = useDash();
+  const { money, openVisitor, shared } = useDash();
   const [noteFor, setNoteFor] = useState<{ bucket: string | null } | null>(null);
   const points = data?.series.length ?? 0;
   const customerDot = useMemo(() => makeCustomerDot(points > 45 ? 18 : 24, openVisitor), [points, openVisitor]);
@@ -92,9 +92,11 @@ export function OverviewCard({
       </div>
 
       <div className="flex items-center justify-end gap-2 px-4 pt-4">
-        <button className="btn" onClick={() => setNoteFor({ bucket: null })} disabled={!data} title="Pin a note to a date on the chart">
-          + Note
-        </button>
+        {!shared && (
+          <button className="btn" onClick={() => setNoteFor({ bucket: null })} disabled={!data} title="Pin a note to a date on the chart">
+            + Note
+          </button>
+        )}
         <button
           className={`btn ${compare ? 'border-zinc-400 text-zinc-900' : ''}`}
           onClick={() => setCompare(!compare)}

@@ -34,6 +34,7 @@ export interface Site {
   stripe_webhook_secret?: string | null;
   polar_webhook_secret?: string | null;
   polar_product_ids?: string | null;
+  share_token?: string | null;
   created_at: number;
   visitors24h?: number;
   online?: number;
