@@ -103,7 +103,7 @@ If Wrangler asks *"Would you like Wrangler to add it on your behalf?"*, answer *
 
 ```bash
 npx wrangler secret put ADMIN_PASSWORD     # the password you'll log in with (use a strong one)
-npx wrangler secret put SESSION_SECRET     # any long random text, e.g. the output of: openssl rand -hex 32
+npx wrangler secret put SESSION_SECRET     # any random text at least 32 characters long, e.g. the output of: openssl rand -hex 32
 ```
 
 Typing is hidden; that's normal. If asked *"There doesn't seem to be a Worker called minilytics… create it?"*, answer **Yes**.

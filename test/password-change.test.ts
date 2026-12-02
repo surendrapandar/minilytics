@@ -45,7 +45,7 @@ function d1(db: DatabaseSync) {
   };
 }
 
-function makeEnv() {
+function makeEnv(sessionSecret = 'test-secret-that-is-long-enough-32') {
   const db = new DatabaseSync(':memory:');
   for (const f of MIGRATIONS) {
     db.exec(fs.readFileSync(path.join(__dirname, '../migrations', f), 'utf8'));
@@ -54,7 +54,7 @@ function makeEnv() {
     DB: d1(db),
     ASSETS: {} as Fetcher,
     ADMIN_PASSWORD: 'InitialPassphrase123',
-    SESSION_SECRET: 'test-secret-that-is-long-enough',
+    SESSION_SECRET: sessionSecret,
   };
 }
 
@@ -90,6 +90,25 @@ describe('password hashing', () => {
     expect(await verifyPasswordHash('Correct Horse Battery Staple', 'hmac-sha256$bad$bad', pepper)).toBe(false);
     expect(await verifyPasswordHash('x', 'not-a-hash', pepper)).toBe(false);
   });
+});
+
+describe('password endpoint guards', () => {
+  it('refuses to run with a SESSION_SECRET shorter than 32 characters', async () => {
+    const env = makeEnv('too-short');
+    expect((await login(env, 'InitialPassphrase123')).res.status).toBe(500);
+  });
+
+  // 10 wrong attempts × the 500 ms delay = ~5 s, so this test needs a longer timeout.
+  it('change-password locks out after 10 wrong current passwords', async () => {
+    const env = makeEnv();
+    const { cookie } = await login(env, 'InitialPassphrase123');
+    let last = 0;
+    for (let i = 0; i < 11; i++) {
+      const res = await call(env, 'POST', '/api/auth/change-password', { currentPassword: 'wrong-password', newPassword: 'NewPassphrase456', confirmPassword: 'NewPassphrase456' }, cookie);
+      last = res.status;
+    }
+    expect(last).toBe(429);
+  }, 15000);
 });
 
 describe('admin password change flow', () => {

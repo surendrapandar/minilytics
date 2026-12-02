@@ -134,15 +134,21 @@ export async function verifyPasswordHash(password: string, stored: string, peppe
     return false;
   }
   const mac = await hmac(enc.encode(pepper), `${parts[1]}:${password}`);
-  return safeEqual(bytesToB64(mac), parts[2]);
+  return constantTimeEqual(bytesToB64(mac), parts[2]);
 }
 
-/** Constant-time regardless of input length: `safeEqual` alone would return early on a length
- * mismatch, which leaks the stored password's length through response timing. */
-export async function passwordsMatch(a: string, b: string): Promise<boolean> {
+/** Length-insensitive comparison: hash both sides first, so `safeEqual` never sees
+ * different-length inputs — it returns early on a length mismatch, which would leak
+ * the expected value's length through response timing. */
+async function constantTimeEqual(a: string, b: string): Promise<boolean> {
   const [da, db] = await Promise.all([
     crypto.subtle.digest('SHA-256', enc.encode(a)),
     crypto.subtle.digest('SHA-256', enc.encode(b)),
   ]);
   return safeEqual(bytesToB64(da), bytesToB64(db));
+}
+
+/** Constant-time regardless of input length (see `constantTimeEqual`). */
+export async function passwordsMatch(a: string, b: string): Promise<boolean> {
+  return constantTimeEqual(a, b);
 }

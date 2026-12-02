@@ -3,7 +3,7 @@ import { cors } from 'hono/cors';
 import { bodyLimit } from 'hono/body-limit';
 import { handleEvent } from './collect';
 import { forgetSite, type AppEnv, type Site } from './env';
-import { clearSession, currentUser, getPasswordVersion, googleCallback, googleStart, hasStoredAdminPassword, isHosted, requireUser, setAdminPassword, setSession, siteAccessSql, verifyAdminPassword, MIN_PASSWORD_LENGTH } from './auth';
+import { clearAuthFailures, clearSession, currentUser, getPasswordVersion, googleCallback, googleStart, hasStoredAdminPassword, isHosted, isSessionSecretStrong, MAX_FAILURES, MIN_PASSWORD_LENGTH, recordAuthAttempt, requireUser, setAdminPassword, setSession, siteAccessSql, verifyAdminPassword } from './auth';
 import { billingWebhook, checkout, planInfo } from './billing';
 import { passwordsMatch, randomId } from './lib/crypto';
 import { handleDodoWebhook, handleGoalApi, handlePaymentApi, handleStripeWebhook, learnDodoProducts, rematchPayments } from './payments';
@@ -23,8 +23,6 @@ import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 import { flushPushAfter, pushRoutes } from './push';
 
 const app = new Hono<AppEnv>();
-const MAX_FAILURES = 10;
-const LOCKOUT_MS = 15 * 60_000;
 
 // Basic hardening for everything the Worker answers (API and app pages). Static files get the same
 // headers from public/_headers. The tracking script and endpoint stay embeddable on customers' sites.
@@ -100,17 +98,13 @@ app.post('/api/auth/login', async (c) => {
   if ((!c.env.ADMIN_PASSWORD && !(await hasStoredAdminPassword(c.env.DB))) || !c.env.SESSION_SECRET) {
     return c.json({ error: 'Set ADMIN_PASSWORD and SESSION_SECRET (see README).' }, 500);
   }
+  if (!isSessionSecretStrong(c.env)) {
+    return c.json({ error: 'SESSION_SECRET must be at least 32 characters long (see README).' }, 500);
+  }
   // Lock an IP out after too many wrong passwords, so a public dashboard can't be brute-forced.
-  // The attempt is recorded and counted in one atomic batch BEFORE the password is checked: checking first
-  // and recording afterwards would let a burst of parallel guesses all slip under the limit.
+  // The attempt is recorded and counted in one atomic batch BEFORE the password is checked.
   const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
-  const now = Date.now();
-  const [, , attempts] = await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM login_failures WHERE ts < ?').bind(now - LOCKOUT_MS),
-    c.env.DB.prepare('INSERT INTO login_failures (ip, ts) VALUES (?, ?)').bind(ip, now),
-    c.env.DB.prepare('SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND ts > ?').bind(ip, now - LOCKOUT_MS),
-  ]);
-  if (((attempts.results[0] as { n: number } | undefined)?.n ?? 0) > MAX_FAILURES) {
+  if ((await recordAuthAttempt(c.env.DB, ip)) > MAX_FAILURES) {
     return c.json({ error: 'Too many wrong attempts. Try again in 15 minutes.' }, 429);
   }
   const { password } = await c.req.json<{ password?: string }>().catch(() => ({ password: undefined }));
@@ -118,7 +112,7 @@ app.post('/api/auth/login', async (c) => {
     await new Promise((r) => setTimeout(r, 500));
     return c.json({ error: 'Wrong password' }, 401);
   }
-  await c.env.DB.prepare('DELETE FROM login_failures WHERE ip = ?').bind(ip).run();
+  await clearAuthFailures(c.env.DB, ip);
   await setSession(c, 'admin', await getPasswordVersion(c.env.DB));
   return c.json({ ok: true });
 });
@@ -136,6 +130,9 @@ app.post('/api/auth/change-password', async (c) => {
   if (isHosted(c.env)) return c.json({ error: 'Password change is only available in self-hosted mode.' }, 400);
   const user = await currentUser(c);
   if (!user || !user.admin) return c.json({ error: 'unauthorized' }, 401);
+  if (!isSessionSecretStrong(c.env)) {
+    return c.json({ error: 'SESSION_SECRET must be at least 32 characters long (see README).' }, 500);
+  }
   const body = await c.req
     .json<{ currentPassword?: string; newPassword?: string; confirmPassword?: string }>()
     .catch(() => ({}) as { currentPassword?: string; newPassword?: string; confirmPassword?: string });
@@ -143,14 +140,21 @@ app.post('/api/auth/change-password', async (c) => {
   if (!currentPassword || !newPassword) return c.json({ error: 'Current and new passwords are required.' }, 400);
   if (newPassword.length < MIN_PASSWORD_LENGTH) return c.json({ error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.` }, 400);
   if (confirmPassword !== undefined && confirmPassword !== newPassword) return c.json({ error: 'New passwords do not match.' }, 400);
+  // Same brute-force protection as login: record the attempt first, lock the IP out
+  // past MAX_FAILURES, and slow wrong guesses down, so a stolen session cannot be
+  // used to guess the current password at full speed.
+  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  if ((await recordAuthAttempt(c.env.DB, ip)) > MAX_FAILURES) {
+    return c.json({ error: 'Too many wrong attempts. Try again in 15 minutes.' }, 429);
+  }
   if (!(await verifyAdminPassword(c.env, currentPassword))) {
-    // Count a wrong current password like a failed login, so it cannot be guessed freely.
-    await c.env.DB.prepare('INSERT INTO login_failures (ip, ts) VALUES (?, ?)').bind(c.req.header('cf-connecting-ip') ?? 'unknown', Date.now()).run();
+    await new Promise((r) => setTimeout(r, 500));
     return c.json({ error: 'Current password is incorrect.' }, 401);
   }
   if (await passwordsMatch(newPassword, currentPassword)) return c.json({ error: 'New password must be different from the current password.' }, 400);
   if (!c.env.SESSION_SECRET) return c.json({ error: 'Set SESSION_SECRET (see README).' }, 500);
   await setAdminPassword(c.env.DB, newPassword, c.env.SESSION_SECRET);
+  await clearAuthFailures(c.env.DB, ip);
   clearSession(c);
   return c.json({ ok: true });
 });

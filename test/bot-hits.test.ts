@@ -46,7 +46,7 @@ beforeEach(() => {
   plans = [];
   // created_at far in the past so "custom" day ranges aren't clipped to the site's creation.
   db.prepare("INSERT INTO sites (id, name, domain, timezone, currency, api_key, created_at) VALUES (?, 'Bots', 'example.com', 'Asia/Kolkata', 'USD', ?, 0)").run(SITE, KEY);
-  env = { DB: d1(db, plans), ASSETS: { fetch: async () => new Response('') }, ADMIN_PASSWORD: 'pw', SESSION_SECRET: 'secret-secret-secret' };
+  env = { DB: d1(db, plans), ASSETS: { fetch: async () => new Response('') }, ADMIN_PASSWORD: 'pw', SESSION_SECRET: 'secret-secret-secret-secret-secret' };
   forgetSite(SITE);
 });
 afterEach(() => vi.useRealTimers());

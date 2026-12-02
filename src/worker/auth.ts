@@ -48,6 +48,38 @@ const SELF_HOSTED_OWNER: User = {
 
 export const AUTH_COOKIE = 'ml_auth';
 const AUTH_DAYS = 30;
+
+/** Login / password-change brute-force limits, shared by both endpoints. */
+export const MAX_FAILURES = 10;
+export const LOCKOUT_MS = 15 * 60_000;
+
+/**
+ * Record a failed auth attempt for an IP and return how many failures that IP has
+ * in the last LOCKOUT_MS. The insert and the count happen in one atomic batch
+ * BEFORE the password is checked: checking first and recording afterwards would
+ * let a burst of parallel guesses all slip under the limit.
+ */
+export async function recordAuthAttempt(db: D1Database, ip: string): Promise<number> {
+  const now = Date.now();
+  const [, , attempts] = await db.batch([
+    db.prepare('DELETE FROM login_failures WHERE ts < ?').bind(now - LOCKOUT_MS),
+    db.prepare('INSERT INTO login_failures (ip, ts) VALUES (?, ?)').bind(ip, now),
+    db.prepare('SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND ts > ?').bind(ip, now - LOCKOUT_MS),
+  ]);
+  return ((attempts.results[0] as { n: number } | undefined)?.n ?? 0);
+}
+
+/** A successful auth clears the IP's failure record, like the login endpoint does. */
+export async function clearAuthFailures(db: D1Database, ip: string): Promise<void> {
+  await db.prepare('DELETE FROM login_failures WHERE ip = ?').bind(ip).run();
+}
+
+/** SESSION_SECRET signs the login cookies and peppers the stored password hash, so a
+ * short one is brute-forceable: password endpoints refuse to run with one. */
+export const MIN_SESSION_SECRET_LENGTH = 32;
+export function isSessionSecretStrong(env: Env): boolean {
+  return (env.SESSION_SECRET ?? '').length >= MIN_SESSION_SECRET_LENGTH;
+}
 const OAUTH_COOKIE = 'ml_oauth';
 const NEXT_COOKIE = 'ml_next';
 
@@ -135,12 +167,13 @@ export async function verifyAdminPassword(env: Env, password: string): Promise<b
 /** Store a new panel-set password hash and bump the version, invalidating old sessions. */
 export async function setAdminPassword(db: D1Database, password: string, pepper: string): Promise<number> {
   const hash = await hashPassword(password, pepper);
-  const version = (await getPasswordVersion(db)) + 1;
+  // The version bump is computed inside the upsert, so two concurrent password
+  // changes cannot read the same version and both write it back.
   await db.batch([
     db.prepare("INSERT INTO auth_settings (key, value) VALUES ('admin_password_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(hash),
-    db.prepare("INSERT INTO auth_settings (key, value) VALUES ('admin_password_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(version)),
+    db.prepare("INSERT INTO auth_settings (key, value) VALUES ('admin_password_version', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE((SELECT value FROM auth_settings WHERE key = 'admin_password_version'), '0') AS INTEGER) + 1").bind(),
   ]);
-  return version;
+  return getPasswordVersion(db);
 }
 
 export async function currentUser(c: Context<AppEnv>): Promise<User | null> {
