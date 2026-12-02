@@ -133,28 +133,38 @@ export function bucketSql(col: string, g: Granularity, offsetMs: number): string
   }
 }
 
-/** Every bucket label in the range, so the chart has no gaps. Mirrors bucketSql. */
+/** The bucket label for one timestamp. Mirrors bucketSql. */
+function labelAt(t: number, g: Granularity, offsetMs: number): string {
+  const d = new Date(t + offsetMs);
+  const iso = d.toISOString();
+  if (g === 'hour') return iso.slice(0, 13) + ':00';
+  if (g === 'day') return iso.slice(0, 10);
+  if (g === 'month') return iso.slice(0, 7);
+  // Monday of this week (matches SQLite 'weekday 0', '-6 days', i.e. next Sunday minus 6).
+  const dow = d.getUTCDay();
+  const daysToSunday = (7 - dow) % 7;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + daysToSunday - 6)).toISOString().slice(0, 10);
+}
+
+/** Every bucket label in the range, so the chart has no gaps. */
 export function bucketLabels(range: Range, offsetMs: number): string[] {
-  const labels: string[] = [];
-  const seen = new Set<string>();
   const step = range.granularity === 'hour' ? HOUR : DAY;
-  for (let t = range.from; t < range.to; t += step) {
-    const d = new Date(t + offsetMs);
-    let label: string;
-    const iso = d.toISOString();
-    if (range.granularity === 'hour') label = iso.slice(0, 13) + ':00';
-    else if (range.granularity === 'day') label = iso.slice(0, 10);
-    else if (range.granularity === 'month') label = iso.slice(0, 7);
-    else {
-      // Monday of this week (matches SQLite 'weekday 0', '-6 days', i.e. next Sunday minus 6).
-      const dow = d.getUTCDay();
-      const daysToSunday = (7 - dow) % 7;
-      label = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + daysToSunday - 6)).toISOString().slice(0, 10);
-    }
-    if (!seen.has(label)) {
-      seen.add(label);
-      labels.push(label);
-    }
-  }
-  return labels;
+  const times: number[] = [];
+  for (let t = range.from; t < range.to; t += step) times.push(t);
+  // A range that doesn't start on a bucket edge (like "last 24 hours") would otherwise skip its last bucket.
+  if (range.to > range.from) times.push(range.to - 1);
+  return [...new Set(times.map((t) => labelAt(t, range.granularity, offsetMs)))];
+}
+
+/**
+ * Bucket labels for a chart, without the bucket that is still in progress.
+ * A half-finished day (or week, month) looks like a traffic drop, so the chart
+ * leaves it out until it ends. Hourly charts keep the current hour: they are
+ * for watching today live. The KPI totals still count the partial bucket.
+ */
+export function chartLabels(range: Range, offsetMs: number, now = Date.now()): string[] {
+  const labels = bucketLabels(range, offsetMs);
+  if (range.granularity === 'hour' || labels.length < 2) return labels;
+  const current = labelAt(now, range.granularity, offsetMs);
+  return labels[labels.length - 1] === current ? labels.slice(0, -1) : labels;
 }

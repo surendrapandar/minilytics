@@ -91,8 +91,8 @@ export function Sites() {
 function AllSitesCard({ sites, sparks }: { sites: Site[]; sparks: SiteSpark[] | null }) {
   const currency = new Map(sites.map((s) => [s.id, s.currency]));
   const series = sparks?.[0]?.series.map((_, i) => ({
-    visitors: sparks.reduce((n, s) => n + s.series[i].visitors, 0),
-    revenue: sparks.reduce((n, s) => n + s.series[i].revenue, 0),
+    visitors: sparks.reduce((n, s) => n + (s.series[i]?.visitors ?? 0), 0),
+    revenue: sparks.reduce((n, s) => n + (s.series[i]?.revenue ?? 0), 0),
   }));
   const revenue = new Map<string, number>();
   for (const s of sparks ?? []) {

@@ -277,8 +277,8 @@ app.get('/api/sites', async (c) => {
 app.use('/api/sites-overview', requireUser);
 app.get('/api/sites-overview', async (c) => {
   const access = siteAccessSql(c.env, c.get('user'));
-  const rows = await c.env.DB.prepare(`SELECT s.id FROM sites s WHERE ${access.sql}`).bind(...access.params).all<{ id: string }>();
-  return c.json(await sparklines(c.env.DB, rows.results.map((r) => r.id), c.req.query('period') ?? '30d'));
+  const rows = await c.env.DB.prepare(`SELECT s.id, s.timezone FROM sites s WHERE ${access.sql}`).bind(...access.params).all<Pick<Site, 'id' | 'timezone'>>();
+  return c.json(await sparklines(c.env.DB, rows.results, c.req.query('period') ?? '30d'));
 });
 
 app.post('/api/sites', async (c) => {

@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import type { AppEnv, Site } from './env';
-import { bucketLabels, bucketSql, resolveRange, tzOffset, type Range } from './lib/time';
+import { bucketSql, chartLabels, resolveRange, tzOffset, type Range } from './lib/time';
 import { currencyDecimals } from './payments';
 
 /** Filters that live on the session row (clicking a row in the dashboard adds one of these). */
@@ -179,7 +179,7 @@ export async function overview(ctx: Ctx) {
 
   const visitorsBy = new Map((ts.results as any[]).map((r) => [r.b, r]));
   const revenueBy = new Map((tr.results as any[]).map((r) => [r.b, r]));
-  const labels = bucketLabels(range, ctx.offset);
+  const labels = chartLabels(range, ctx.offset, now);
   const series = labels.map((b) => ({
     bucket: b,
     visitors: visitorsBy.get(b)?.visitors ?? 0,
@@ -512,14 +512,6 @@ export async function realtime(db: D1Database, site: Site, now = Date.now()) {
   return { now, currency: site.currency, decimals: currencyDecimals(site.currency), domain: site.domain, visitors: active, feed };
 }
 
-/** Sparkline sizes for the all-websites view: [range, bucket count]. Rolling windows, so no timezone maths. */
-const SPARK_PERIODS: Record<string, [number, number]> = {
-  '24h': [86_400_000, 24],
-  '7d': [7 * 86_400_000, 28],
-  '30d': [30 * 86_400_000, 30],
-  '90d': [90 * 86_400_000, 45],
-};
-
 export interface SiteSpark {
   id: string;
   visitors: number;
@@ -528,54 +520,79 @@ export interface SiteSpark {
   series: { visitors: number; revenue: number }[];
 }
 
-/** Totals and a small visitors/revenue series for every site the user can see, in one round trip. */
-export async function sparklines(db: D1Database, siteIds: string[], period: string, now = Date.now()): Promise<SiteSpark[]> {
-  if (!siteIds.length) return [];
-  // D1 allows 100 bound parameters per statement.
-  if (siteIds.length > 90) {
-    const chunks = [];
-    for (let i = 0; i < siteIds.length; i += 90) chunks.push(sparklines(db, siteIds.slice(i, i + 90), period, now));
-    return (await Promise.all(chunks)).flat();
-  }
-  const [span, n] = SPARK_PERIODS[period] ?? SPARK_PERIODS['30d'];
-  const width = span / n;
-  const from = now - span;
-  const ids = siteIds.map(() => '?').join(', ');
-  const bucket = (col: string) => `MIN(${n - 1}, CAST((${col} - ${from}) / ${width} AS INTEGER))`;
+type SparkSite = Pick<Site, 'id' | 'timezone'>;
 
-  const [totals, pay, online, vs, rs] = await db.batch([
-    db
-      .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? GROUP BY site_id`)
-      .bind(...siteIds, from),
-    db.prepare(`SELECT site_id, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? GROUP BY site_id`).bind(...siteIds, from),
-    db
-      .prepare(
-        `SELECT site_id, COUNT(DISTINCT visitor_id) AS n FROM sessions
-         WHERE site_id IN (${ids}) AND started_at > ? AND last_seen_at > ? GROUP BY site_id`,
-      )
-      .bind(...siteIds, now - 6 * 3_600_000, now - 5 * 60_000),
-    db
-      .prepare(
-        `SELECT site_id, ${bucket('started_at')} AS b, COUNT(DISTINCT visitor_id) AS v FROM sessions
-         WHERE site_id IN (${ids}) AND started_at >= ? GROUP BY site_id, b`,
-      )
-      .bind(...siteIds, from),
-    db
-      .prepare(`SELECT site_id, ${bucket('ts')} AS b, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? GROUP BY site_id, b`)
-      .bind(...siteIds, from),
-  ]);
+/**
+ * Totals and a small visitors/revenue series for every site the user can see, in one round trip.
+ * Each site uses the same range, timezone and buckets as its own dashboard, so the numbers match.
+ */
+export async function sparklines(db: D1Database, sites: SparkSite[], period: string, now = Date.now()): Promise<SiteSpark[]> {
+  if (!sites.length) return [];
+  if (!['24h', '7d', '30d', '90d'].includes(period)) period = '30d';
 
-  const byId = (rows: unknown[], field: string) => new Map((rows as any[]).map((r) => [r.site_id, r[field] as number]));
-  const v = byId(totals.results, 'v');
-  const r = byId(pay.results, 'r');
-  const o = byId(online.results, 'n');
-  const out = new Map(
-    siteIds.map((id) => [
-      id,
-      { id, visitors: v.get(id) ?? 0, revenue: r.get(id) ?? 0, online: o.get(id) ?? 0, series: Array.from({ length: n }, () => ({ visitors: 0, revenue: 0 })) },
-    ]),
-  );
-  for (const row of vs.results as any[]) out.get(row.site_id)!.series[row.b].visitors = row.v;
-  for (const row of rs.results as any[]) out.get(row.site_id)!.series[row.b].revenue = row.r;
-  return [...out.values()];
+  // Sites in the same timezone share a range, so they share statements. D1 allows 100 bound parameters per statement.
+  const byTz = new Map<string, SparkSite[]>();
+  for (const s of sites) byTz.set(s.timezone, [...(byTz.get(s.timezone) ?? []), s]);
+  const groups: SparkSite[][] = [];
+  for (const g of byTz.values()) for (let i = 0; i < g.length; i += 90) groups.push(g.slice(i, i + 90));
+  const plans = groups.map((group) => {
+    const tz = group[0].timezone;
+    const range = resolveRange({ period }, tz, 0, now);
+    const offset = tzOffset(tz, range.to);
+    return { group, range, offset, labels: chartLabels(range, offset, now) };
+  });
+
+  const stmts = plans.flatMap(({ group, range, offset }) => {
+    const ids = group.map(() => '?').join(', ');
+    const idv = group.map((s) => s.id);
+    const sb = bucketSql('started_at', range.granularity, offset);
+    const pb = bucketSql('ts', range.granularity, offset);
+    return [
+      db
+        .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? AND started_at < ? GROUP BY site_id`)
+        .bind(...idv, range.from, range.to),
+      db.prepare(`SELECT site_id, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? AND ts < ? GROUP BY site_id`).bind(...idv, range.from, range.to),
+      db
+        .prepare(
+          `SELECT site_id, COUNT(DISTINCT visitor_id) AS n FROM sessions
+           WHERE site_id IN (${ids}) AND started_at > ? AND last_seen_at > ? GROUP BY site_id`,
+        )
+        .bind(...idv, now - 6 * 3_600_000, now - 5 * 60_000),
+      db
+        .prepare(
+          `SELECT site_id, ${sb} AS b, COUNT(DISTINCT visitor_id) AS v FROM sessions
+           WHERE site_id IN (${ids}) AND started_at >= ? AND started_at < ? GROUP BY site_id, b`,
+        )
+        .bind(...idv, range.from, range.to),
+      db
+        .prepare(`SELECT site_id, ${pb} AS b, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? AND ts < ? GROUP BY site_id, b`)
+        .bind(...idv, range.from, range.to),
+    ];
+  });
+  const res = await db.batch(stmts);
+
+  const out = new Map<string, SiteSpark>();
+  plans.forEach(({ group, labels }, gi) => {
+    const [totals, pay, online, vs, rs] = res.slice(gi * 5, gi * 5 + 5).map((r) => r.results as any[]);
+    const index = new Map(labels.map((l, i) => [l, i]));
+    for (const s of group) {
+      out.set(s.id, {
+        id: s.id,
+        visitors: totals.find((r) => r.site_id === s.id)?.v ?? 0,
+        revenue: pay.find((r) => r.site_id === s.id)?.r ?? 0,
+        online: online.find((r) => r.site_id === s.id)?.n ?? 0,
+        series: labels.map(() => ({ visitors: 0, revenue: 0 })),
+      });
+    }
+    // Rows for the bucket still in progress have no index and stay out of the series.
+    for (const row of vs) {
+      const i = index.get(row.b);
+      if (i !== undefined) out.get(row.site_id)!.series[i].visitors = row.v;
+    }
+    for (const row of rs) {
+      const i = index.get(row.b);
+      if (i !== undefined) out.get(row.site_id)!.series[i].revenue = row.r;
+    }
+  });
+  return sites.map((s) => out.get(s.id)!);
 }
