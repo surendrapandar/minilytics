@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useT } from '../lib/i18n';
 import { iconForUrl, NOTE_ICONS } from '../../shared/noteIcons';
 import { api, type ChartNote } from '../lib/api';
 import { useDash } from '../lib/context';
@@ -33,6 +34,7 @@ export function NotesModal({
   onChanged: () => void;
 }) {
   const { site } = useDash();
+  const t = useT();
   const [date, setDate] = useState(defaultDate ?? dayInTz(Date.now(), site.timezone));
   const [time, setTime] = useState('');
   const [text, setText] = useState('');
@@ -64,7 +66,7 @@ export function NotesModal({
   };
 
   const remove = async (id: string) => {
-    if (!confirm('Delete this note?')) return;
+    if (!confirm(t('notes.deleteQ'))) return;
     try {
       await api(`/api/sites/${site.id}/notes/${id}`, { method: 'DELETE' });
       onChanged();
@@ -74,7 +76,7 @@ export function NotesModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={notes.length ? 'Notes' : 'Add a note'} width="max-w-md">
+    <Modal open={open} onClose={onClose} title={notes.length ? t('notes.title') : t('notes.addTitle')} width="max-w-md">
       {notes.length > 0 && (
         <ul className="mb-5 space-y-2">
           {notes.map((n) => (
@@ -91,8 +93,8 @@ export function NotesModal({
                   )}
                 </div>
               </div>
-              <button className="text-xs text-zinc-400 hover:text-red-500" onClick={() => remove(n.id)} aria-label="Delete note">
-                Delete
+              <button className="text-xs text-zinc-400 hover:text-red-500" onClick={() => remove(n.id)} aria-label={t('notes.deleteNote')}>
+                {t('common.delete')}
               </button>
             </li>
           ))}
@@ -101,34 +103,34 @@ export function NotesModal({
       <form onSubmit={add} className="space-y-3">
         <div className="flex gap-2">
           <label className="flex-1 text-xs font-medium text-zinc-600">
-            Date
+            {t('notes.date')}
             <input type="date" required className="input mt-1" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           {withTime && (
             <label className="w-28 text-xs font-medium text-zinc-600">
-              Time
+              {t('notes.time')}
               <input type="time" className="input mt-1" value={time} onChange={(e) => setTime(e.target.value)} />
             </label>
           )}
         </div>
         <label className="block text-xs font-medium text-zinc-600">
-          Note
+          {t('notes.note')}
           <textarea
             required
             maxLength={280}
             rows={2}
             className="input mt-1 resize-none"
-            placeholder="Launched on Product Hunt"
+            placeholder={t('notes.notePh')}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
         </label>
         <label className="block text-xs font-medium text-zinc-600">
-          Link <span className="font-normal text-zinc-400">(optional, e.g. your post)</span>
+          {t('notes.link')} <span className="font-normal text-zinc-400">{t('notes.linkHint')}</span>
           <input type="url" className="input mt-1" placeholder="https://x.com/you/status/…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </label>
         <div>
-          <div className="text-xs font-medium text-zinc-600">Icon</div>
+          <div className="text-xs font-medium text-zinc-600">{t('notes.icon')}</div>
           <div className="mt-1 flex flex-wrap gap-1.5">
             {Object.entries(NOTE_ICONS).map(([key, i]) => (
               <button
@@ -150,10 +152,10 @@ export function NotesModal({
         {error && <p className="text-xs text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" className="btn" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-dark" disabled={busy || !text.trim()}>
-            {busy ? 'Saving…' : 'Add note'}
+            {busy ? t('notes.saving') : t('notes.addBtn')}
           </button>
         </div>
       </form>

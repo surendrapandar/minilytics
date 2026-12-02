@@ -10,6 +10,7 @@ import { qs, type Overview, type Site } from '../lib/api';
 import { DashContext, type Dash } from '../lib/context';
 import { fmtMoney } from '../lib/format';
 import { usePref } from '../lib/prefs';
+import { tf, useT } from '../lib/i18n';
 import { useApi } from '../lib/useApi';
 import { useQueryState } from '../lib/useQueryState';
 
@@ -17,26 +18,27 @@ import { useQueryState } from '../lib/useQueryState';
 const LiveView = lazy(() => import('../components/LiveView'));
 
 const FILTER_LABELS: Record<string, { label: string; dim: string }> = {
-  channel: { label: 'Channel', dim: 'channel' },
-  source: { label: 'Referrer', dim: 'source' },
-  utm_campaign: { label: 'Campaign', dim: 'campaign' },
-  utm_term: { label: 'Keyword', dim: 'keyword' },
-  utm_source: { label: 'UTM source', dim: 'utm_source' },
-  utm_medium: { label: 'UTM medium', dim: 'utm_medium' },
-  ref: { label: 'Ref', dim: 'ref' },
-  country: { label: 'Country', dim: 'country' },
-  region: { label: 'Region', dim: 'region' },
-  city: { label: 'City', dim: 'city' },
-  browser: { label: 'Browser', dim: 'browser' },
-  os: { label: 'OS', dim: 'os' },
-  device: { label: 'Device', dim: 'device' },
-  page: { label: 'Visited page', dim: 'page' },
-  entry_page: { label: 'Entry page', dim: 'entry_page' },
-  hostname: { label: 'Hostname', dim: 'hostname' },
-  goal: { label: 'Completed goal', dim: 'goal' },
+  channel: { label: 'dash.channel', dim: 'channel' },
+  source: { label: 'dash.referrer', dim: 'source' },
+  utm_campaign: { label: 'dash.campaign', dim: 'campaign' },
+  utm_term: { label: 'dash.keyword', dim: 'keyword' },
+  utm_source: { label: 'dash.utmSource', dim: 'utm_source' },
+  utm_medium: { label: 'dash.utmMedium', dim: 'utm_medium' },
+  ref: { label: 'dash.ref', dim: 'ref' },
+  country: { label: 'dash.country', dim: 'country' },
+  region: { label: 'dash.region', dim: 'region' },
+  city: { label: 'dash.city', dim: 'city' },
+  browser: { label: 'dash.browser', dim: 'browser' },
+  os: { label: 'dash.os', dim: 'os' },
+  device: { label: 'dash.device', dim: 'device' },
+  page: { label: 'dash.page', dim: 'page' },
+  entry_page: { label: 'dash.entryPage', dim: 'entry_page' },
+  hostname: { label: 'dash.hostname', dim: 'hostname' },
+  goal: { label: 'dash.goal', dim: 'goal' },
 };
 
 export function Dashboard({ siteId }: { siteId: string }) {
+  const t = useT();
   const [q, update] = useQueryState(siteId);
   const [reloadKey, setReloadKey] = useState(0);
   const [visitor, setVisitor] = useState<string | null>(null);
@@ -102,9 +104,9 @@ export function Dashboard({ siteId }: { siteId: string }) {
   if (sites && !site) {
     return (
       <div className="p-10 text-center">
-        Site not found.{' '}
+        {t('dash.siteNotFound')}{' '}
         <button className="underline" onClick={() => navigate('/')}>
-          Back to websites
+          {t('dash.backToWebsites')}
         </button>
       </div>
     );
@@ -136,15 +138,15 @@ export function Dashboard({ siteId }: { siteId: string }) {
             <div className={`${stuck ? 'mt-2' : 'mt-4'} flex flex-wrap items-center gap-2`}>
               {Object.entries(q.filters).map(([k, v]) => (
                 <span key={k} className="flex items-center gap-2 rounded-xl border border-stone-200 bg-surface py-1 pl-3 pr-1 text-sm shadow-card">
-                  <span className="text-stone-500">{FILTER_LABELS[k]?.label ?? k} is</span>
+                  <span className="text-stone-500">{t(FILTER_LABELS[k]?.label ?? k)} {t('dash.is')}</span>
                   <span className="flex items-center gap-1.5 font-medium">{renderLabel(FILTER_LABELS[k]?.dim ?? k, { label: v || null })}</span>
-                  <button className="rounded-lg px-1.5 text-stone-400 hover:bg-stone-100 hover:text-ink" onClick={() => removeFilter(k)} aria-label="Remove filter">
+                  <button className="rounded-lg px-1.5 text-stone-400 hover:bg-stone-100 hover:text-ink" onClick={() => removeFilter(k)} aria-label={t('dash.removeFilter')}>
                     ✕
                   </button>
                 </span>
               ))}
               <button className="text-sm text-stone-500 underline-offset-2 hover:underline" onClick={() => update({ filters: {} })}>
-                Clear all
+                {t('common.clearAll')}
               </button>
             </div>
           )}
@@ -163,32 +165,32 @@ export function Dashboard({ siteId }: { siteId: string }) {
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <Panel
             tabs={[
-              { label: 'Channel', dim: 'channel', filter: 'channel' },
-              { label: 'Referrer', dim: 'source', filter: 'source' },
-              { label: 'Campaign', dim: 'campaign', filter: 'utm_campaign' },
-              { label: 'Keyword', dim: 'keyword', filter: 'utm_term' },
+              { label: 'dash.channel', dim: 'channel', filter: 'channel' },
+              { label: 'dash.referrer', dim: 'source', filter: 'source' },
+              { label: 'dash.campaign', dim: 'campaign', filter: 'utm_campaign' },
+              { label: 'dash.keyword', dim: 'keyword', filter: 'utm_term' },
             ]}
           />
           <Panel
             tabs={[
-              { label: 'Country', dim: 'country', filter: 'country' },
-              { label: 'Region', dim: 'region', filter: 'region' },
-              { label: 'City', dim: 'city', filter: 'city' },
+              { label: 'dash.country', dim: 'country', filter: 'country' },
+              { label: 'dash.region', dim: 'region', filter: 'region' },
+              { label: 'dash.city', dim: 'city', filter: 'city' },
             ]}
           />
           <Panel
             tabs={[
-              { label: 'Page', dim: 'page', filter: 'page' },
-              { label: 'Entry page', dim: 'entry_page', filter: 'entry_page' },
-              { label: 'Exit link', dim: 'exit_link' },
-              { label: 'Hostname', dim: 'hostname', filter: 'hostname' },
+              { label: 'dash.page', dim: 'page', filter: 'page' },
+              { label: 'dash.entryPage', dim: 'entry_page', filter: 'entry_page' },
+              { label: 'dash.exitLink', dim: 'exit_link' },
+              { label: 'dash.hostname', dim: 'hostname', filter: 'hostname' },
             ]}
           />
           <Panel
             tabs={[
-              { label: 'Browser', dim: 'browser', filter: 'browser' },
-              { label: 'OS', dim: 'os', filter: 'os' },
-              { label: 'Device', dim: 'device', filter: 'device' },
+              { label: 'dash.browser', dim: 'browser', filter: 'browser' },
+              { label: 'dash.os', dim: 'os', filter: 'os' },
+              { label: 'dash.device', dim: 'device', filter: 'device' },
             ]}
           />
         </div>
@@ -200,9 +202,9 @@ export function Dashboard({ siteId }: { siteId: string }) {
         <BotAnalytics key={site.id} />
 
         <p className="mt-8 text-center text-xs text-stone-400">
-          Times in {site.timezone} · Revenue in {site.currency} ·{' '}
+          {tf('dash.timesIn', { tz: site.timezone, currency: site.currency })}{' '}
           <button className="underline-offset-2 hover:underline" onClick={() => navigate(`/site/${site.id}/settings`)}>
-            Settings & install
+            {t('dash.settingsInstall')}
           </button>
         </p>
       </div>

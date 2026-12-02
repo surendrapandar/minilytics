@@ -1,4 +1,5 @@
 import { navigate } from '../App';
+import { t } from '../lib/i18n';
 
 /**
  * Steps back to the previous in-app page. When there is none (a bookmark, a fresh tab, a link from
@@ -8,7 +9,7 @@ import { navigate } from '../App';
 export function BackButton({
   fallback = '/',
   to,
-  label = 'Back',
+  label,
   className = 'btn',
 }: {
   fallback?: string;
@@ -21,12 +22,13 @@ export function BackButton({
     else if ((window.history.state as { app?: boolean } | null)?.app) window.history.back();
     else navigate(fallback);
   };
+  const text = label ?? t('common.back');
   return (
-    <button className={className} onClick={back} aria-label="Go back" title="Go back">
+    <button className={className} onClick={back} aria-label={t('common.goBack')} title={t('common.goBack')}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M19 12H5M12 19l-7-7 7-7" />
       </svg>
-      {label && <span>{label}</span>}
+      {text && <span>{text}</span>}
     </button>
   );
 }

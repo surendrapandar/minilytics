@@ -7,6 +7,7 @@ import { useApi } from '../lib/useApi';
 import { useDash } from '../lib/context';
 import { matchesPageSearch } from '../lib/botFilters';
 import { bucketLabel, fmtNumber } from '../lib/format';
+import { getLocale, tf, useT } from '../lib/i18n';
 
 type Group = 'answers' | 'indexing' | 'training' | 'other';
 type BotRow = { bot: string; category: string; requests: number };
@@ -22,10 +23,10 @@ interface BotData {
   recent: { ts: number; bot: string; category: string; hostname: string; path: string; requests: number }[];
 }
 const GROUPS: { key: Group; label: string }[] = [
-  { key: 'answers', label: 'AI answers' },
-  { key: 'indexing', label: 'Indexing' },
-  { key: 'training', label: 'Training' },
-  { key: 'other', label: 'Other' },
+  { key: 'answers', label: 'bots.aiAnswers' },
+  { key: 'indexing', label: 'bots.indexing' },
+  { key: 'training', label: 'bots.training' },
+  { key: 'other', label: 'bots.other' },
 ];
 function CategoryIcon({ type }: { type: Group | 'robot' }) {
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -52,6 +53,7 @@ function provider(bot: string): string {
 }
 
 export function BotAnalytics() {
+  const t = useT();
   const { site, q, reloadKey } = useDash();
   const [active, setActive] = useState<Group>('answers');
   // null means all; [] deliberately means none.
@@ -126,46 +128,54 @@ export function BotAnalytics() {
   const setMenuSelected = menu === 'pages' ? setSelectedPages : setSelectedBots;
   const filteredOptions = menu === 'pages' ? menuOptions.filter(o => matchesPageSearch(o.name, search)) : menuOptions;
 
-  return <section className="card relative mt-6" aria-label="Crawler traffic">
+  return <section className="card relative mt-6" aria-label={t('bots.crawlerTraffic')}>
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
-      <div role="group" aria-label="Crawler category" className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-stone-100/70 p-1">
+      <div role="group" aria-label={t('bots.crawlerCategory')} className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-stone-100/70 p-1">
         {GROUPS.filter(g => g.key !== 'other' || (options?.counts.other ?? 0) > 0).map(g => <button key={g.key}
           aria-pressed={active === g.key} onClick={() => { setActive(g.key); setSelectedBots(null); setSelectedPages(null); setMenu(null); }}
           className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${active === g.key ? 'bg-white text-ink shadow-sm ring-1 ring-stone-200' : 'text-stone-500 hover:text-ink'}`}>
-          <CategoryIcon type={g.key} />{g.label}<span className="tabular-nums text-stone-400">{options ? fmtNumber(options.counts[g.key]) : '—'}</span>
+          <CategoryIcon type={g.key} />{t(g.label)}<span className="tabular-nums text-stone-400">{options ? fmtNumber(options.counts[g.key]) : '—'}</span>
         </button>)}
       </div>
-      <div ref={controls} className="relative ml-auto flex items-center gap-2" role="group" aria-label="Crawler breakdown">
+      <div ref={controls} className="relative ml-auto flex items-center gap-2" role="group" aria-label={t('bots.crawlerBreakdown')}>
         <button ref={crawlerButton} aria-pressed={view === 'crawlers'} aria-expanded={menu === 'crawlers'} aria-haspopup="dialog" onClick={() => open('crawlers')}
-          title={view === 'crawlers' ? 'Filter crawlers' : 'Group by crawlers'}
+          title={view === 'crawlers' ? t('bots.filterCrawlers') : t('bots.groupByCrawlers')}
           className={`inline-flex items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-sm font-medium ${view === 'crawlers' ? 'border-stone-400 text-ink' : 'border-transparent text-stone-400 hover:text-ink'}`}>
-          <CategoryIcon type="robot" /> Crawlers{selectedBots !== null && <span className="text-xs text-stone-400">{selectedBots.length}</span>}
+          <CategoryIcon type="robot" /> {t('bots.crawlers')}{selectedBots !== null && <span className="text-xs text-stone-400">{selectedBots.length}</span>}
         </button>
         <button ref={pagesButton} aria-pressed={view === 'pages'} aria-expanded={menu === 'pages'} aria-haspopup="dialog" onClick={() => open('pages')}
-          title={view === 'pages' ? 'Filter pages' : 'Group by pages'}
-          className={`rounded-xl border border-dashed px-3 py-2 text-sm font-medium ${view === 'pages' ? 'border-stone-400 text-ink' : 'border-transparent text-stone-400 hover:text-ink'}`}>Pages{selectedPages !== null && <span className="ml-2 text-xs text-stone-400">{selectedPages.length}</span>}</button>
-        {menu && <div role="dialog" aria-label={menu === 'pages' ? 'Page filters' : 'Crawler filters'} className="absolute right-0 top-full z-30 mt-3 w-[min(360px,calc(100vw-48px))] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl">
-          <div className="flex items-center justify-between border-b border-stone-100 px-4 py-3 text-sm font-medium"><span>{menu === 'pages' ? 'Filter pages' : 'Filter crawlers'}</span><button aria-label="Close filters" onClick={() => setMenu(null)} className="px-2 text-stone-400">×</button></div>
-          {menu === 'pages' && <div className="border-b border-stone-100 p-3"><input aria-label="Search pages" placeholder="Search (llms.txt, /blog/*)" className="w-full rounded-lg bg-stone-50 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-stone-300" value={search} onChange={e => setSearch(e.target.value)} /></div>}
+          title={view === 'pages' ? t('bots.filterPages') : t('bots.groupByPages')}
+          className={`rounded-xl border border-dashed px-3 py-2 text-sm font-medium ${view === 'pages' ? 'border-stone-400 text-ink' : 'border-transparent text-stone-400 hover:text-ink'}`}>{t('bots.pages')}{selectedPages !== null && <span className="ml-2 text-xs text-stone-400">{selectedPages.length}</span>}</button>
+        {menu && <div role="dialog" aria-label={menu === 'pages' ? t('bots.pageFilters') : t('bots.crawlerFilters')} className="absolute right-0 top-full z-30 mt-3 w-[min(360px,calc(100vw-48px))] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl">
+          <div className="flex items-center justify-between border-b border-stone-100 px-4 py-3 text-sm font-medium"><span>{menu === 'pages' ? t('bots.filterPages') : t('bots.filterCrawlers')}</span><button aria-label={t('bots.closeFilters')} onClick={() => setMenu(null)} className="px-2 text-stone-400">×</button></div>
+          {menu === 'pages' && <div className="border-b border-stone-100 p-3"><input aria-label={t('bots.searchPages')} placeholder={t('bots.searchPh')} className="w-full rounded-lg bg-stone-50 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-stone-300" value={search} onChange={e => setSearch(e.target.value)} /></div>}
           <div className="max-h-72 overflow-y-auto p-2">{filteredOptions.map(o => <label key={o.name} className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 hover:bg-stone-50">
             <input type="checkbox" aria-label={o.name} checked={menuSelected === null || menuSelected.includes(o.name)} onChange={() => toggle(o.name, menuSelected, menuOptions.map(o => o.name), setMenuSelected)} className="h-4 w-4 shrink-0 accent-stone-700" />
             {menu === 'crawlers' && <CrawlerIcon name={o.name} size={18} />}
             <span className="min-w-0 flex-1 break-all text-sm font-medium">{o.name}</span><span className="text-sm tabular-nums text-stone-400">{fmtNumber(o.requests)}</span>
-          </label>)}{filteredOptions.length === 0 && <p className="p-4 text-sm text-stone-400">No matching {menu === 'pages' ? 'pages' : 'crawlers'}.</p>}</div>
-          <div className="flex items-center justify-between border-t border-stone-100 px-4 py-3 text-sm text-stone-500"><button onClick={() => setMenuSelected([])}>Clear all</button>
-            <span className="text-xs text-stone-400">{menu === 'pages' ? `${filteredOptions.length} ${filteredOptions.length === 1 ? 'page' : 'pages'}` : `${menuSelected?.length ?? menuOptions.length} selected`}</span>
-            <button onClick={() => setMenuSelected(null)}>All {menuOptions.length}</button></div>
+          </label>)}{filteredOptions.length === 0 && <p className="p-4 text-sm text-stone-400">{menu === 'pages' ? t('bots.noMatchingPages') : t('bots.noMatchingCrawlers')}</p>}</div>
+          <div className="flex items-center justify-between border-t border-stone-100 px-4 py-3 text-sm text-stone-500"><button onClick={() => setMenuSelected([])}>{t('common.clearAll')}</button>
+            <span className="text-xs text-stone-400">{menu === 'pages' ? (filteredOptions.length === 1 ? tf('bots.pageOne', { n: filteredOptions.length }) : tf('bots.pageMany', { n: filteredOptions.length })) : tf('bots.selected', { n: menuSelected?.length ?? menuOptions.length })}</span>
+            <button onClick={() => setMenuSelected(null)}>{tf('bots.all', { n: menuOptions.length })}</button></div>
         </div>}
       </div>
     </div>
-    {baseError || error ? <p role="alert" className="p-8 text-red-700">Could not load crawler traffic: {baseError || error}</p>
-      : !data || !content || !options ? <p role="status" className="p-12 text-center text-sm text-stone-500">Loading crawler traffic…</p>
+    {baseError || error ? <p role="alert" className="p-8 text-red-700">{tf('bots.loadError', { e: baseError || error || '' })}</p>
+      : !data || !content || !options ? <p role="status" className="p-12 text-center text-sm text-stone-500">{t('bots.loading')}</p>
       : <>
         <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]" aria-busy={loading}>
           <div className="min-w-0">
             <div className="mb-3 flex min-h-6 flex-wrap items-center justify-between gap-2 px-2 text-xs text-stone-400">
-              <span>{GROUPS.find(g => g.key === active)?.label} · {loading ? 'Updating…' : `${fmtNumber(data.total.requests)} requests`} · by {view}</span>
-              {filterCount > 0 && <button className="text-stone-600 hover:underline" onClick={() => { setSelectedBots(null); setSelectedPages(null); }}>Reset filters ({filterCount}) ×</button>}
+              <span>
+                {loading
+                  ? `${t(GROUPS.find((g) => g.key === active)?.label ?? 'bots.aiAnswers')} · ${t('bots.updating')}`
+                  : tf('bots.requestsBy', {
+                      label: t(GROUPS.find((g) => g.key === active)?.label ?? 'bots.aiAnswers'),
+                      n: fmtNumber(data.total.requests),
+                      view: t(view === 'crawlers' ? 'bots.crawlers' : 'bots.pages'),
+                    })}
+              </span>
+              {filterCount > 0 && <button className="text-stone-600 hover:underline" onClick={() => { setSelectedBots(null); setSelectedPages(null); }}>{tf('bots.resetFilters', { n: filterCount })}</button>}
             </div>
             {content.rows.length ? <div className="h-[300px] sm:h-[350px]">
               <ResponsiveContainer width="100%" height="100%"><LineChart data={content.series} margin={{ top: 10, right: 12, left: -12, bottom: 8 }}>
@@ -175,22 +185,22 @@ export function BotAnalytics() {
                 <Tooltip labelFormatter={b => bucketLabel(String(b), data.range.granularity)} contentStyle={{ borderRadius: 12, borderColor: '#e7e5e4', fontSize: 13 }} />
                 {content.lines.map(c => <Line key={c.key} name={c.name} dataKey={c.key} type="monotone" stroke={c.color} strokeWidth={2} dot={content.series.length === 1} activeDot={{ r: 4 }} isAnimationActive={false} />)}
               </LineChart></ResponsiveContainer>
-            </div> : <div className="flex h-[300px] flex-col items-center justify-center rounded-2xl bg-stone-50/60 p-8 text-center sm:h-[350px]">{all && all.total.requests === 0 ? <><h3 className="font-medium">No crawler traffic reported</h3><p className="mt-2 max-w-md text-sm text-stone-400">Most crawlers don’t run JavaScript, so the tracking script can’t see them. Your website’s server has to report them. If you haven’t set that up, the code is in <button className="text-stone-600 underline underline-offset-2" onClick={() => navigate(`/site/${site.id}/settings`)}>Settings &amp; install → Bot analytics</button>.</p></>
-              : <><h3 className="font-medium">No matching requests</h3><p className="mt-2 text-sm text-stone-400">Change the date range or select more crawlers and pages.</p></>}</div>}
+            </div> : <div className="flex h-[300px] flex-col items-center justify-center rounded-2xl bg-stone-50/60 p-8 text-center sm:h-[350px]">{all && all.total.requests === 0 ? <><h3 className="font-medium">{t('bots.noTraffic')}</h3><p className="mt-2 max-w-md text-sm text-stone-400">{t('bots.noTrafficDesc')} <button className="text-stone-600 underline underline-offset-2" onClick={() => navigate(`/site/${site.id}/settings`)}>{t('bots.settingsBot')}</button>.</p></>
+              : <><h3 className="font-medium">{t('bots.noMatching')}</h3><p className="mt-2 text-sm text-stone-400">{t('bots.noMatchingDesc')}</p></>}</div>}
           </div>
-          <div className="min-w-0 overflow-hidden rounded-2xl border border-stone-200" aria-label={view === 'crawlers' ? 'Crawler list' : 'Requested pages'}>
+          <div className="min-w-0 overflow-hidden rounded-2xl border border-stone-200" aria-label={view === 'crawlers' ? t('bots.crawlerList') : t('bots.requestedPages')}>
             <div className="max-h-[390px] overflow-auto">{content.rows.map(c => <button key={c.name}
-              aria-label={`Only ${c.name}`} onClick={() => view === 'crawlers' ? setSelectedBots(selectedBots?.length === 1 && selectedBots[0] === c.name ? null : [c.name]) : setSelectedPages(selectedPages?.length === 1 && selectedPages[0] === c.name ? null : [c.name])}
+              aria-label={tf('bots.only', { name: c.name })} onClick={() => view === 'crawlers' ? setSelectedBots(selectedBots?.length === 1 && selectedBots[0] === c.name ? null : [c.name]) : setSelectedPages(selectedPages?.length === 1 && selectedPages[0] === c.name ? null : [c.name])}
               className="relative flex w-full items-center gap-3 overflow-hidden px-4 py-4 text-left transition-colors hover:bg-stone-50">
               <span className="absolute inset-y-1 left-0 rounded-r-xl opacity-[0.08]" style={{ width: `${100 * c.requests / content.rows[0].requests}%`, backgroundColor: c.color }} />
               {view === 'crawlers' && <span aria-hidden="true" className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-white text-sm font-semibold" style={{ borderColor: c.color }}><CrawlerIcon name={c.name} /></span>}
               <span className="relative min-w-0 flex-1 break-all font-medium">{c.name}</span><span className="relative font-semibold tabular-nums">{fmtNumber(c.requests)}</span>
-            </button>)}{!content.rows.length && <p className="p-6 text-sm text-stone-400">No matching {view}.</p>}</div>
+            </button>)}{!content.rows.length && <p className="p-6 text-sm text-stone-400">{tf('bots.noMatchingView', { view: t(view === 'crawlers' ? 'bots.crawlers' : 'bots.pages') })}</p>}</div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 px-5 py-3 text-xs text-stone-400"><p>Server-reported traffic · {site.timezone} · Human filters do not apply · Identities unverified</p><button className="font-medium text-stone-500 hover:text-ink" aria-expanded={showRecent} onClick={() => setShowRecent(!showRecent)}>{showRecent ? 'Hide' : 'Show'} latest crawls {showRecent ? '↑' : '↓'}</button></div>
-        {content.rows.length > 10 && <p className="px-5 pb-3 text-xs text-stone-400">Chart shows the top 10 {view}. Select specific items to compare them.</p>}
-        {showRecent && <div className="overflow-auto border-t border-stone-100 px-5 pb-4"><table className="w-full text-left text-sm"><thead><tr className="text-stone-400"><th scope="col" className="py-3">Last crawled ({site.timezone})</th><th scope="col">Crawler</th><th scope="col">Page</th><th scope="col" className="text-right">Requests</th></tr></thead><tbody>{data.recent.map((r, i) => <tr key={i} className="border-t border-stone-100"><td className="whitespace-nowrap py-3 pr-4">{new Date(r.ts).toLocaleString(undefined, { timeZone: site.timezone })}</td><td className="pr-4"><span className="inline-flex items-center gap-2 whitespace-nowrap"><CrawlerIcon name={provider(r.bot)} size={18} />{r.bot}</span></td><td className="break-all pr-4">{r.hostname}{r.path}</td><td className="text-right tabular-nums">{fmtNumber(r.requests)}</td></tr>)}</tbody></table><p className="text-xs text-stone-400">The 30 crawler and page pairs crawled most recently in this range. Page picker shows up to 100 paths.</p></div>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 px-5 py-3 text-xs text-stone-400"><p>{tf('bots.serverReported', { tz: site.timezone })}</p><button className="font-medium text-stone-500 hover:text-ink" aria-expanded={showRecent} onClick={() => setShowRecent(!showRecent)}>{showRecent ? t('bots.hideLatest') : t('bots.showLatest')}</button></div>
+        {content.rows.length > 10 && <p className="px-5 pb-3 text-xs text-stone-400">{tf('bots.top10', { view: t(view === 'crawlers' ? 'bots.crawlers' : 'bots.pages') })}</p>}
+        {showRecent && <div className="overflow-auto border-t border-stone-100 px-5 pb-4"><table className="w-full text-left text-sm"><thead><tr className="text-stone-400"><th scope="col" className="py-3">{tf('bots.lastCrawled', { tz: site.timezone })}</th><th scope="col">{t('bots.crawler')}</th><th scope="col">{t('bots.page')}</th><th scope="col" className="text-right">{t('bots.requests')}</th></tr></thead><tbody>{data.recent.map((r, i) => <tr key={i} className="border-t border-stone-100"><td className="whitespace-nowrap py-3 pr-4">{new Date(r.ts).toLocaleString(getLocale(), { timeZone: site.timezone })}</td><td className="pr-4"><span className="inline-flex items-center gap-2 whitespace-nowrap"><CrawlerIcon name={provider(r.bot)} size={18} />{r.bot}</span></td><td className="break-all pr-4">{r.hostname}{r.path}</td><td className="text-right tabular-nums">{fmtNumber(r.requests)}</td></tr>)}</tbody></table><p className="text-xs text-stone-400">{t('bots.latestNote')}</p></div>}
       </>}
   </section>;
 }

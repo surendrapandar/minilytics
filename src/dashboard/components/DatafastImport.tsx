@@ -1,6 +1,7 @@
 import { useState, useRef, type DragEvent, type ChangeEvent } from 'react';
 import { unzip } from 'fflate';
 import { api, type Site } from '../lib/api';
+import { tf, useT } from '../lib/i18n';
 import {
   parseCsv,
   aggregateDatafastFiles,
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function DatafastImport({ site, onSuccess }: Props) {
+  const t = useT();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
@@ -37,7 +39,7 @@ export function DatafastImport({ site, onSuccess }: Props) {
     setError('');
     setCompleted(null);
     setLoading(true);
-    setStatusMessage('Reading files...');
+    setStatusMessage(t('imp.reading'));
 
     try {
       const parsedFiles: { filename: string; headers: string[]; rows: Record<string, string>[] }[] = [];
@@ -45,7 +47,7 @@ export function DatafastImport({ site, onSuccess }: Props) {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         if (file.name.endsWith('.zip')) {
-          setStatusMessage(`Unzipping ${file.name}...`);
+          setStatusMessage(tf('imp.unzipping', { name: file.name }));
           const buf = await file.arrayBuffer();
           const unzipped = await new Promise<Record<string, Uint8Array>>((resolve, reject) => {
             unzip(new Uint8Array(buf), (err, res) => {
@@ -75,14 +77,14 @@ export function DatafastImport({ site, onSuccess }: Props) {
       }
 
       if (parsedFiles.length === 0) {
-        throw new Error('No valid CSV data found in the selected file(s). Upload a DataFast .csv or .zip export.');
+        throw new Error(t('imp.noCsv'));
       }
 
-      setStatusMessage('Analyzing data...');
+      setStatusMessage(t('imp.analyzing'));
       const { days, summary } = aggregateDatafastFiles(parsedFiles, site.currency);
 
       if (summary.totalDays === 0 || summary.totalVisitors === 0) {
-        throw new Error('Could not extract visitor or event rows from the uploaded file(s).');
+        throw new Error(t('imp.noRows'));
       }
 
       setPreview({ summary, days });
@@ -102,13 +104,13 @@ export function DatafastImport({ site, onSuccess }: Props) {
     setProgress(0);
 
     try {
-      setStatusMessage('Preparing batches...');
+      setStatusMessage(t('imp.preparing'));
       // 100 sessions per batch to stay comfortably within D1 and Worker time limits
       const batches = generateMinilyticsImport(preview.days, site.id, site.domain, site.currency, 100);
 
       let totalSessions = 0;
       for (let i = 0; i < batches.length; i++) {
-        setStatusMessage(`Importing batch ${i + 1} of ${batches.length}...`);
+        setStatusMessage(tf('imp.importingBatch', { i: i + 1, n: batches.length }));
         await api(`/api/sites/${site.id}/import/datafast`, {
           method: 'POST',
           json: batches[i],
@@ -136,7 +138,7 @@ export function DatafastImport({ site, onSuccess }: Props) {
   }
 
   async function clearImportedData() {
-    if (!confirm('Are you sure you want to delete all historical data imported from DataFast? Real-time visits recorded by Minilytics will NOT be touched.')) {
+    if (!confirm(t('imp.confirmClear'))) {
       return;
     }
     setLoading(true);
@@ -144,7 +146,7 @@ export function DatafastImport({ site, onSuccess }: Props) {
     try {
       await api(`/api/sites/${site.id}/import/datafast`, { method: 'DELETE' });
       setCompleted(null);
-      alert('DataFast imported data cleared successfully.');
+      alert(t('imp.cleared'));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -203,17 +205,17 @@ export function DatafastImport({ site, onSuccess }: Props) {
           />
         </svg>
         <p className="text-sm font-medium text-stone-700">
-          Drop your DataFast or Plausible <code className="text-xs bg-stone-200 px-1 py-0.5 rounded">.zip</code> or <code className="text-xs bg-stone-200 px-1 py-0.5 rounded">.csv</code> files here
+          {t('imp.dropPre')} <code className="text-xs bg-stone-200 px-1 py-0.5 rounded">.zip</code> {t('imp.dropOr')} <code className="text-xs bg-stone-200 px-1 py-0.5 rounded">.csv</code> {t('imp.dropPost')}
         </p>
         <p className="mt-1 text-xs text-stone-500">
-          Or click to browse files. Supports individual report CSVs or full export archives.
+          {t('imp.dropSub')}
         </p>
       </div>
 
       {loading && (
         <div className="rounded-xl border border-stone-200 bg-surface p-4">
           <div className="flex items-center justify-between text-sm text-stone-600 mb-2">
-            <span>{statusMessage || 'Processing...'}</span>
+            <span>{statusMessage || t('imp.processing')}</span>
             {progress !== null && <span>{progress}%</span>}
           </div>
           {progress !== null && (
@@ -237,33 +239,33 @@ export function DatafastImport({ site, onSuccess }: Props) {
       {preview && !loading && (
         <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="font-semibold text-stone-800 text-sm">Ready to import</h4>
+            <h4 className="font-semibold text-stone-800 text-sm">{t('imp.ready')}</h4>
             <span className="text-xs font-medium text-stone-500">
-              {preview.summary.totalDays} days detected ({preview.summary.dateRange?.from} → {preview.summary.dateRange?.to})
+              {tf('imp.daysDetected', { n: preview.summary.totalDays, from: preview.summary.dateRange?.from ?? '', to: preview.summary.dateRange?.to ?? '' })}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
             <div className="rounded-lg bg-surface p-2.5 shadow-sm border border-stone-100">
-              <div className="text-stone-500">Visitors</div>
+              <div className="text-stone-500">{t('common.visitors')}</div>
               <div className="text-base font-semibold text-stone-900 mt-0.5">
                 {preview.summary.totalVisitors.toLocaleString()}
               </div>
             </div>
             <div className="rounded-lg bg-surface p-2.5 shadow-sm border border-stone-100">
-              <div className="text-stone-500">Pageviews</div>
+              <div className="text-stone-500">{t('imp.pageviews')}</div>
               <div className="text-base font-semibold text-stone-900 mt-0.5">
                 {preview.summary.totalPageviews.toLocaleString()}
               </div>
             </div>
             <div className="rounded-lg bg-surface p-2.5 shadow-sm border border-stone-100">
-              <div className="text-stone-500">Revenue</div>
+              <div className="text-stone-500">{t('common.revenue')}</div>
               <div className="text-base font-semibold text-emerald-600 mt-0.5">
                 {site.currency} {(preview.summary.totalRevenue / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}
               </div>
             </div>
             <div className="rounded-lg bg-surface p-2.5 shadow-sm border border-stone-100">
-              <div className="text-stone-500">Payments</div>
+              <div className="text-stone-500">{t('imp.payments')}</div>
               <div className="text-base font-semibold text-stone-900 mt-0.5">
                 {preview.summary.totalPayments.toLocaleString()}
               </div>
@@ -271,7 +273,7 @@ export function DatafastImport({ site, onSuccess }: Props) {
           </div>
 
           <div className="text-xs text-stone-500">
-            Files analyzed: {preview.summary.detectedFiles.map((f) => `${f.name} (${f.rowCount} rows)`).join(', ')}
+            {tf('imp.filesAnalyzed', { files: preview.summary.detectedFiles.map((f) => tf('imp.fileRows', { name: f.name, rows: f.rowCount })).join(', ') })}
           </div>
 
           <div className="flex gap-2 pt-1">
@@ -279,13 +281,13 @@ export function DatafastImport({ site, onSuccess }: Props) {
               onClick={startImport}
               className="btn-dark text-xs py-1.5 px-3"
             >
-              Start Import
+              {t('imp.startImport')}
             </button>
             <button
               onClick={() => setPreview(null)}
               className="btn text-xs py-1.5 px-3"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -298,18 +300,18 @@ export function DatafastImport({ site, onSuccess }: Props) {
             <svg className="w-5 h-5 text-emerald-600" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
             </svg>
-            Import Complete!
+            {t('imp.importComplete')}
           </div>
           <p className="text-xs text-emerald-700">
-            Successfully imported {completed.visitors.toLocaleString()} visitors, {completed.pageviews.toLocaleString()} pageviews
-            {completed.revenue > 0 ? ` and ${site.currency} ${(completed.revenue / 100).toFixed(2)} in revenue.` : '.'}
+            {tf('imp.importDone', { v: completed.visitors.toLocaleString(), p: completed.pageviews.toLocaleString() })}
+            {completed.revenue > 0 ? tf('imp.importDoneRevenue', { cur: site.currency, r: (completed.revenue / 100).toFixed(2) }) : '.'}
           </p>
           <div className="pt-2">
             <a
               href={`/site/${site.id}?period=all`}
               className="inline-block text-xs font-semibold bg-emerald-700 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-600 transition-colors"
             >
-              View in Dashboard (All Time) →
+              {t('imp.viewDashboard')}
             </a>
           </div>
         </div>
@@ -319,18 +321,18 @@ export function DatafastImport({ site, onSuccess }: Props) {
       <div className="pt-2">
         <details className="text-xs text-stone-500">
           <summary className="cursor-pointer hover:text-stone-700 font-medium">
-            Manage imported data
+            {t('imp.manage')}
           </summary>
           <div className="mt-2 p-3 bg-stone-100 rounded-lg space-y-2">
             <p>
-              Uploaded the wrong file or want to re-import? You can clear only data imported from DataFast without affecting real tracking visits.
+              {t('imp.manageDesc')}
             </p>
             <button
               onClick={clearImportedData}
               disabled={loading}
               className="text-xs px-2.5 py-1 text-red-600 bg-surface border border-red-200 rounded hover:bg-red-50 font-medium transition-colors"
             >
-              Clear imported DataFast data
+              {t('imp.clearData')}
             </button>
           </div>
         </details>

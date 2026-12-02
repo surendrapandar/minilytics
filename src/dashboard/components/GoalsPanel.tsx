@@ -3,6 +3,7 @@ import { usePref } from '../lib/prefs';
 import { api, qs, type BreakdownRow } from '../lib/api';
 import { displayName } from '../../shared/names';
 import { useDash } from '../lib/context';
+import { tf, useT } from '../lib/i18n';
 import { countryName, fmtAgo, fmtDateTime, fmtDuration, fmtNumber, fmtPaidIn, fmtPct } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { Avatar, BrowserIcon, DeviceIcon, Flag, OSIcon, SourceIcon } from './Icons';
@@ -10,20 +11,21 @@ import { Avatar, BrowserIcon, DeviceIcon, Flag, OSIcon, SourceIcon } from './Ico
 type Tab = 'goal' | 'funnel' | 'user' | 'journey';
 
 export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
+  const t = useT();
   const [tab, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
   const [search, setSearch] = useState('');
   return (
     <div className="card p-4 border border-zinc-200/80 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <div className="tabs">
-          {(['goal', 'funnel', 'user', 'journey'] as const).map((t) => (
-            <button key={t} className={`tab capitalize ${tab === t ? 'tab-active' : ''}`} onClick={() => setTab(t)}>
-              {t === 'journey' ? 'Journey' : t === 'user' ? 'Users' : t === 'goal' ? 'Goals' : 'Funnel'}
+          {(['goal', 'funnel', 'user', 'journey'] as const).map((tb) => (
+            <button key={tb} className={`tab capitalize ${tab === tb ? 'tab-active' : ''}`} onClick={() => setTab(tb)}>
+              {tb === 'journey' ? t('goals.journey') : tb === 'user' ? t('goals.users') : tb === 'goal' ? t('goals.goals') : t('goals.funnel')}
             </button>
           ))}
         </div>
         {(tab === 'user' || tab === 'journey') && (
-          <input className="input max-w-[220px]" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="input max-w-[220px]" placeholder={t('common.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
         )}
       </div>
       {tab === 'goal' && <Goals totalVisitors={totalVisitors} />}
@@ -35,13 +37,14 @@ export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
 }
 
 function Goals({ totalVisitors }: { totalVisitors: number }) {
+  const t = useT();
   const { site, q, reloadKey, money, addFilter } = useDash();
   const { data } = useApi<BreakdownRow[]>(`/api/sites/${site.id}/breakdown?${qs(q, { dim: 'goal' })}`, reloadKey);
   if (!data) return <div className="h-40 animate-pulse" />;
   if (!data.length)
     return (
       <div className="p-8 text-center text-sm text-stone-500">
-        No goals yet. Add <code className="rounded bg-stone-100 px-1">data-ml-goal="signup_click"</code> to any button, or call{' '}
+        {t('goals.noGoals1')} <code className="rounded bg-stone-100 px-1">data-ml-goal="signup_click"</code> {t('goals.noGoals2')}{' '}
         <code className="rounded bg-stone-100 px-1">window.minilytics('goal', 'signup')</code>.
       </div>
     );
@@ -49,16 +52,16 @@ function Goals({ totalVisitors }: { totalVisitors: number }) {
     <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-stone-500">
-          <th className="px-3 pb-2 font-medium">Goal</th>
-          <th className="pb-2 text-right font-medium">Visitors</th>
-          <th className="pb-2 text-right font-medium">Completions</th>
-          <th className="pb-2 text-right font-medium">Conversion</th>
-          <th className="px-3 pb-2 text-right font-medium">Revenue</th>
+          <th className="px-3 pb-2 font-medium">{t('goals.goals')}</th>
+          <th className="pb-2 text-right font-medium">{t('common.visitors')}</th>
+          <th className="pb-2 text-right font-medium">{t('goals.completions')}</th>
+          <th className="pb-2 text-right font-medium">{t('panel.conversion')}</th>
+          <th className="px-3 pb-2 text-right font-medium">{t('common.revenue')}</th>
         </tr>
       </thead>
       <tbody>
         {data.map((g) => (
-          <tr key={g.label} className="cursor-pointer border-t border-stone-100 hover:bg-stone-50" onClick={() => addFilter('goal', g.label ?? '')} title="Filter by visitors who completed this goal">
+          <tr key={g.label} className="cursor-pointer border-t border-stone-100 hover:bg-stone-50" onClick={() => addFilter('goal', g.label ?? '')} title={t('goals.filterByGoal')}>
             <td className="px-3 py-2.5 font-medium">🎯 {g.label}</td>
             <td className="py-2.5 text-right">{fmtNumber(g.visitors)}</td>
             <td className="py-2.5 text-right">{fmtNumber(g.pageviews ?? 0)}</td>
@@ -78,6 +81,7 @@ interface FunnelDef {
 }
 
 function Funnels() {
+  const t = useT();
   const { site, q, reloadKey } = useDash();
   const [version, setVersion] = useState(0);
   const { data: funnels } = useApi<FunnelDef[]>(`/api/sites/${site.id}/funnels`, version);
@@ -120,13 +124,13 @@ function Funnels() {
           <button
             className="btn py-1.5 text-red-600"
             onClick={async () => {
-              if (!confirm(`Delete funnel "${current.name}"?`)) return;
+              if (!confirm(tf('goals.deleteFunnelQ', { name: current.name }))) return;
               await api(`/api/sites/${site.id}/funnels/${current.id}`, { method: 'DELETE' });
               setSelected(null);
               setVersion((v) => v + 1);
             }}
           >
-            Delete
+            {t('common.delete')}
           </button>
         )}
       </div>
@@ -144,9 +148,9 @@ function Funnels() {
                 {s.value}
               </div>
               <div className="text-sm text-stone-600">
-                {fmtNumber(s.visitors)} visitors · {fmtPct(pct)}
+                {tf('goals.funnelVisitors', { n: fmtNumber(s.visitors), pct: fmtPct(pct) })}
               </div>
-              {i > 0 && <div className="text-xs text-red-500">−{prev ? fmtPct(1 - s.visitors / prev) : '0%'} drop-off</div>}
+              {i > 0 && <div className="text-xs text-red-500">{tf('goals.dropOff', { pct: prev ? fmtPct(1 - s.visitors / prev) : '0%' })}</div>}
             </div>
           );
         })}
@@ -156,8 +160,9 @@ function Funnels() {
 }
 
 function FunnelForm({ onDone, canCancel }: { onDone: (id?: string) => void; canCancel: boolean }) {
+  const t = useT();
   const { site } = useDash();
-  const [name, setName] = useState('Signup funnel');
+  const [name, setName] = useState(t('goals.funnelNameDefault'));
   const [steps, setSteps] = useState<FunnelDef['steps']>([
     { type: 'page', value: '/' },
     { type: 'page', value: '/pricing' },
@@ -179,13 +184,13 @@ function FunnelForm({ onDone, canCancel }: { onDone: (id?: string) => void; canC
         }
       }}
     >
-      <p className="text-sm text-stone-500">Steps are counted in order per visitor. Page paths support wildcards like <code>/blog/*</code>.</p>
-      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Funnel name" />
+      <p className="text-sm text-stone-500">{t('goals.stepsNote')}</p>
+      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('goals.funnelName')} />
       {steps.map((s, i) => (
         <div key={i} className="flex gap-2">
           <select className="input w-28" value={s.type} onChange={(e) => set(i, { type: e.target.value as 'page' | 'goal' })}>
-            <option value="page">Page</option>
-            <option value="goal">Goal</option>
+            <option value="page">{t('goals.stepPage')}</option>
+            <option value="goal">{t('goals.stepGoal')}</option>
           </select>
           <input className="input" value={s.value} onChange={(e) => set(i, { value: e.target.value })} placeholder={s.type === 'page' ? '/pricing' : 'signup'} />
           <button type="button" className="btn px-3" onClick={() => setSteps((x) => x.filter((_, j) => j !== i))} disabled={steps.length <= 2}>
@@ -195,12 +200,12 @@ function FunnelForm({ onDone, canCancel }: { onDone: (id?: string) => void; canC
       ))}
       <div className="flex gap-2">
         <button type="button" className="btn" onClick={() => setSteps((s) => [...s, { type: 'page', value: '' }])} disabled={steps.length >= 10}>
-          + Step
+          {t('goals.addStep')}
         </button>
-        <button className="btn-dark">Save funnel</button>
+        <button className="btn-dark">{t('goals.saveFunnel')}</button>
         {canCancel && (
           <button type="button" className="btn" onClick={() => onDone()}>
-            Cancel
+            {t('common.cancel')}
           </button>
         )}
       </div>
@@ -247,22 +252,24 @@ function matches(r: Record<string, any>, search: string) {
 }
 
 function ShowAll({ total, shown, onClick }: { total: number; shown: number; onClick: () => void }) {
+  const t = useT();
   if (total <= shown) return null;
   return (
     <button className="mx-auto mt-3 block text-xs font-semibold uppercase tracking-wider text-stone-500 hover:text-ink" onClick={onClick}>
-      Show all {total}
+      {tf('goals.showAll', { n: total })}
     </button>
   );
 }
 
 const MATCH_LABELS: Record<string, string> = {
-  return_page: 'return page',
-  customer: 'earlier payment',
-  email: 'email',
-  timing: 'checkout click timing',
+  return_page: 'goals.byReturn',
+  customer: 'goals.byPayment',
+  email: 'goals.byEmail',
+  timing: 'goals.byTiming',
 };
 
 function Journey({ search }: { search: string }) {
+  const t = useT();
   const { site, q, reloadKey, money, openVisitor } = useDash();
   const [all, setAll] = useState(false);
   const [version, setVersion] = useState(0);
@@ -271,16 +278,16 @@ function Journey({ search }: { search: string }) {
   const { data } = useApi<any[]>(`/api/sites/${site.id}/customers?${qs(q)}`, reloadKey + version);
   if (!data) return <div className="h-40 animate-pulse" />;
   if (!data.length)
-    return <div className="p-8 text-center text-sm text-stone-500">No payments in this period. Connect Dodo Payments or Stripe in site settings to see who paid and where they came from.</div>;
+    return <div className="p-8 text-center text-sm text-stone-500">{t('goals.noPayments')}</div>;
   const unmatched = data.filter((r) => !r.visitor_id).length;
   return (
     <div className="overflow-x-auto">
       {unmatched > 0 && (
         <div className="mx-3 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <span>
-            {unmatched} payment{unmatched > 1 ? 's' : ''} not linked to a visitor yet.{' '}
+            {tf('goals.notLinked', { n: unmatched })}{' '}
             <a className="underline" href={`/site/${site.id}/settings`}>
-              Why?
+              {t('goals.why')}
             </a>
           </span>
           <button
@@ -291,18 +298,18 @@ function Journey({ search }: { search: string }) {
               const r = await api<{ matched: number; checked: number; details: typeof reasons }>(`/api/sites/${site.id}/rematch`, {
                 method: 'POST',
               });
-              setRematch(`Matched ${r.matched} of ${r.checked}`);
+              setRematch(tf('goals.matchedOf', { n: r.matched, m: r.checked }));
               setReasons(r.details ?? []);
               setVersion((v) => v + 1);
             }}
           >
-            {rematch === 'working' ? 'Matching…' : rematch ?? 'Try matching again'}
+            {rematch === 'working' ? t('goals.matching') : rematch ?? t('goals.tryMatching')}
           </button>
           {reasons.length > 0 && (
             <ul className="w-full space-y-1 border-t border-amber-200 pt-2 text-xs">
               {reasons.map((r) => (
                 <li key={r.id}>
-                  <b>{r.name ?? r.id}</b>: {r.matched ? '✓ matched' : '✗ not matched'}
+                  <b>{r.name ?? r.id}</b>: {r.matched ? t('goals.matched') : t('goals.notMatched')}
                   {r.reason ? ` · ${r.reason}` : ''}
                 </li>
               ))}
@@ -313,11 +320,11 @@ function Journey({ search }: { search: string }) {
       <table className="w-full min-w-[760px] text-[15px]">
         <thead>
           <tr className="text-left text-sm text-stone-500">
-            <th className="px-3 pb-3 font-medium">Visitor</th>
-            <th className="pb-3 font-medium">Source</th>
-            <th className="pb-3 font-medium">Spent</th>
-            <th className="pb-3 font-medium">Time to complete</th>
-            <th className="pb-3 font-medium">Completed at</th>
+            <th className="px-3 pb-3 font-medium">{t('goals.visitor')}</th>
+            <th className="pb-3 font-medium">{t('goals.source')}</th>
+            <th className="pb-3 font-medium">{t('goals.spent')}</th>
+            <th className="pb-3 font-medium">{t('goals.timeToComplete')}</th>
+            <th className="pb-3 font-medium">{t('goals.completedAt')}</th>
           </tr>
         </thead>
         <tbody>
@@ -342,7 +349,7 @@ function Journey({ search }: { search: string }) {
                     browser={r.browser}
                     badge={
                       <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">
-                        {r.renewal ? 'Returning' : 'Customer'}
+                        {r.renewal ? t('goals.returning') : t('goals.customer')}
                       </span>
                     }
                   />
@@ -355,29 +362,29 @@ function Journey({ search }: { search: string }) {
                         <div>{r.source}</div>
                         {(r.utm_campaign || r.ref) && <div className="text-xs text-stone-500">{r.utm_campaign || r.ref}</div>}
                         {r.matched_by && r.matched_by !== 'metadata' && (
-                          <div className="text-xs text-stone-400" title="How this payment was linked to the visitor">
-                            matched by {MATCH_LABELS[r.matched_by] ?? r.matched_by}
+                          <div className="text-xs text-stone-400" title={t('goals.matchedByTitle')}>
+                            {tf('goals.matchedBy', { label: MATCH_LABELS[r.matched_by] ? t(MATCH_LABELS[r.matched_by]) : r.matched_by })}
                           </div>
                         )}
                       </div>
                     </div>
                   ) : (
-                    <span className="text-stone-400" title="No visitor id in the payment metadata, and no return-page, email or timing match">
-                      Not attributed
+                    <span className="text-stone-400" title={t('goals.notAttributedTitle')}>
+                      {t('goals.notAttributed')}
                     </span>
                   )}
                 </td>
                 <td className="py-4 font-medium">
                   {money(r.amount)}
                   {fmtPaidIn(r) && (
-                    <div className="text-xs font-normal text-stone-500" title={`Paid in ${r.original_currency}, converted at that day's exchange rate`}>
-                      paid {fmtPaidIn(r)}
+                    <div className="text-xs font-normal text-stone-500" title={tf('goals.paidInTitle', { currency: r.original_currency })}>
+                      {tf('goals.paidIn', { amount: fmtPaidIn(r) ?? '' })}
                     </div>
                   )}
                 </td>
                 <td className="py-4">
                   {r.first_seen ? fmtAgo(r.ts - r.first_seen) : '—'}
-                  {r.visits > 0 && <div className="text-xs text-stone-500">{r.visits} visit{r.visits > 1 ? 's' : ''}</div>}
+                  {r.visits > 0 && <div className="text-xs text-stone-500">{r.visits} {r.visits === 1 ? t('goals.visit') : t('goals.visits')}</div>}
                 </td>
                 <td className="py-4">{fmtDateTime(r.ts, site.timezone)}</td>
               </tr>
@@ -390,23 +397,24 @@ function Journey({ search }: { search: string }) {
 }
 
 function Users({ search }: { search: string }) {
+  const t = useT();
   const { site, q, reloadKey, money, openVisitor } = useDash();
   const [all, setAll] = useState(false);
   const { data } = useApi<any[]>(`/api/sites/${site.id}/visitors?${qs(q)}`, reloadKey);
   if (!data) return <div className="h-40 animate-pulse" />;
-  if (!data.length) return <div className="p-8 text-center text-sm text-stone-500">No visitors in this period.</div>;
+  if (!data.length) return <div className="p-8 text-center text-sm text-stone-500">{t('goals.noVisitors')}</div>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[760px] text-[15px]">
         <thead>
           <tr className="text-left text-sm text-stone-500">
-            <th className="px-3 pb-3 font-medium">Visitor</th>
-            <th className="pb-3 font-medium">Source</th>
-            <th className="pb-3 text-right font-medium">Visits</th>
-            <th className="pb-3 text-right font-medium">Pages</th>
-            <th className="pb-3 text-right font-medium">Time</th>
-            <th className="pb-3 text-right font-medium">Spent</th>
-            <th className="px-3 pb-3 text-right font-medium">Last seen</th>
+            <th className="px-3 pb-3 font-medium">{t('goals.visitor')}</th>
+            <th className="pb-3 font-medium">{t('goals.source')}</th>
+            <th className="pb-3 text-right font-medium">{t('goals.visitsCol')}</th>
+            <th className="pb-3 text-right font-medium">{t('goals.pages')}</th>
+            <th className="pb-3 text-right font-medium">{t('goals.time')}</th>
+            <th className="pb-3 text-right font-medium">{t('goals.spent')}</th>
+            <th className="px-3 pb-3 text-right font-medium">{t('goals.lastSeen')}</th>
           </tr>
         </thead>
         <tbody>
@@ -425,7 +433,7 @@ function Users({ search }: { search: string }) {
                     device={r.device}
                     os={r.os}
                     browser={r.browser}
-                    badge={r.spent > 0 ? <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">Customer</span> : null}
+                    badge={r.spent > 0 ? <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">{t('goals.customer')}</span> : null}
                   />
                 </td>
                 <td className="py-3">
@@ -437,7 +445,7 @@ function Users({ search }: { search: string }) {
                 <td className="py-3 text-right">{r.pageviews}</td>
                 <td className="py-3 text-right">{fmtDuration(r.duration)}</td>
                 <td className="py-3 text-right">{r.spent ? money(r.spent) : '—'}</td>
-                <td className="px-3 py-3 text-right text-stone-500">{fmtAgo(Date.now() - r.last_seen)} ago</td>
+                <td className="px-3 py-3 text-right text-stone-500">{fmtAgo(Date.now() - r.last_seen)}</td>
               </tr>
             ))}
         </tbody>

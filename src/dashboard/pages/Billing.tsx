@@ -3,22 +3,24 @@ import { BackButton } from '../components/BackButton';
 import { navigate, useMe } from '../App';
 import { Logo } from '../components/Logo';
 import { api } from '../lib/api';
-import { priceLabel, usePlan } from './Landing';
+import { getLocale, tf, useT } from '../lib/i18n';
+import { usePlan } from './Landing';
 
 /** Cheaper way in for people who want to try it first. Lifetime stays the highlighted choice. */
 function MonthlyOption({ price, lifetime }: { price: string; lifetime: string }) {
+  const t = useT();
   const months = Math.ceil(Number(lifetime.replace(/[^\d.]/g, '')) / Number(price.replace(/[^\d.]/g, '')));
   return (
     <div className="mt-6 border-t border-stone-100 pt-5">
       <div className="flex items-baseline justify-between">
-        <span className="font-medium">Or pay monthly</span>
+        <span className="font-medium">{t('bill.payMonthly')}</span>
         <span>
           <span className="text-xl font-semibold">{price}</span>
-          <span className="text-stone-500">/month</span>
+          <span className="text-stone-500">{t('bill.perMonth')}</span>
         </span>
       </div>
       <p className="mt-1 text-sm text-stone-500">
-        Same unlimited plan, cancel anytime.{Number.isFinite(months) && months > 1 ? ` Lifetime pays for itself in ${months} months.` : ''}
+        {t('bill.samePlan')}{Number.isFinite(months) && months > 1 ? ` ${tf('bill.paysForItself', { months })}` : ''}
       </p>
       <a
         href="/api/billing/checkout?plan=monthly"
@@ -27,13 +29,14 @@ function MonthlyOption({ price, lifetime }: { price: string; lifetime: string })
         data-ml-goal-plan="monthly"
         data-ml-goal-price={price}
       >
-        Start monthly for {price}/month
+        {tf('bill.startMonthly', { price })}
       </a>
     </div>
   );
 }
 
 export function Billing() {
+  const t = useT();
   const { me, refresh } = useMe();
   const plan = usePlan();
   const user = me.user!;
@@ -67,7 +70,7 @@ export function Billing() {
     navigate('/');
   }
 
-  const until = user.plan_until ? new Date(user.plan_until).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  const until = user.plan_until ? new Date(user.plan_until).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : null;
   const ended = ['expired', 'failed', 'on_hold', 'paused', 'refunded', 'cancelled'].includes(user.plan_status) && !user.paid;
 
   return (
@@ -75,7 +78,7 @@ export function Billing() {
       <div className="flex items-center justify-between gap-2">
         {user.paid ? <BackButton /> : <Logo />}
         <button className="btn" onClick={logout}>
-          Log out
+          {t('bill.logout')}
         </button>
       </div>
 
@@ -91,26 +94,30 @@ export function Billing() {
         {user.paid ? (
           <>
             <div className="mt-6 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-              {user.admin ? '✓ Owner account: free, unlimited.' : '✓ Your plan is active.'}
-              {!user.admin && (until ? ` Access until ${until}${user.plan_status === 'cancelled' ? ' (cancelled)' : ', renews automatically'}.` : ' Paid for life.')}
+              {user.admin ? t('bill.ownerFree') : t('bill.planActive')}
+              {!user.admin && (until ? (
+                <> {tf('bill.accessUntil', { until })}{user.plan_status === 'cancelled' ? ` ${t('bill.cancelledSuffix')}` : t('bill.renewsSuffix')}.</>
+              ) : (
+                <> {t('bill.paidForLife')}</>
+              ))}
             </div>
             {!user.admin && plan?.supportEmail && (
               <p className="mt-3 text-xs text-stone-500">
-                To cancel or change billing, email{' '}
+                {t('bill.cancelEmailPre')}{' '}
                 <a className="underline" href={`mailto:${plan.supportEmail}`}>
                   {plan.supportEmail}
                 </a>
-                .
+                {t('bill.cancelEmailPost')}
               </p>
             )}
             <button className="btn-dark mt-6 w-full" onClick={() => navigate('/')}>
-              Go to dashboard →
+              {t('bill.goDashboard')}
             </button>
             {user.plan === 'monthly' && user.plan_status === 'active' && plan?.checkout && plan.interval === 'lifetime' && (
               <div className="mt-6 rounded-xl border border-stone-200 p-4 text-sm">
-                <div className="font-medium">Switch to lifetime for {plan.price}</div>
+                <div className="font-medium">{tf('bill.switchLifetime', { price: plan.price })}</div>
                 <p className="mt-1 text-stone-500">
-                  Pay once and stop paying monthly.{plan.supportEmail ? ` After paying, email ${plan.supportEmail} and we'll cancel your subscription.` : ''}
+                  {t('bill.payOnceStop')}{plan.supportEmail ? ` ${tf('bill.afterPayEmail', { email: plan.supportEmail })}` : ''}
                 </p>
                 <a
                   href="/api/billing/checkout"
@@ -119,7 +126,7 @@ export function Billing() {
                   data-ml-goal-plan="lifetime-upgrade"
                   data-ml-goal-price={plan.price}
                 >
-                  Upgrade to lifetime →
+                  {t('bill.upgradeLifetime')}
                 </a>
               </div>
             )}
@@ -127,28 +134,28 @@ export function Billing() {
         ) : waiting ? (
           <div className="mt-8 text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-ink" />
-            <p className="mt-4 font-medium">Confirming your payment…</p>
-            <p className="mt-1 text-sm text-stone-500">This usually takes a few seconds.</p>
+            <p className="mt-4 font-medium">{t('bill.confirming')}</p>
+            <p className="mt-1 text-sm text-stone-500">{t('bill.confirmingDesc')}</p>
           </div>
         ) : (
           <>
-            {ended && <div className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Your plan has ended. Renew to keep tracking.</div>}
+            {ended && <div className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{t('bill.planEnded')}</div>}
             {timedOut && (
               <div className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                We haven't received the payment confirmation yet. Refresh this page in a minute
-                {plan?.supportEmail ? ` or email ${plan.supportEmail}` : ''}.
+                {t('bill.noConfirm')}
+                {plan?.supportEmail ? tf('bill.noConfirmEmail', { email: plan.supportEmail }) : ''}.
               </div>
             )}
             <div className="mt-6 text-sm font-medium uppercase tracking-wider text-revenue">
-              {plan?.interval === 'lifetime' ? 'Lifetime deal' : 'Founding member'}
-              {plan?.monthly && <span className="ml-2 rounded-full bg-revenue px-2 py-0.5 text-[11px] text-white">Best value</span>}
+              {plan?.interval === 'lifetime' ? t('bill.lifetimeDeal') : t('bill.foundingMember')}
+              {plan?.monthly && <span className="ml-2 rounded-full bg-revenue px-2 py-0.5 text-[11px] text-white">{t('bill.bestValue')}</span>}
             </div>
             <div className="mt-1 flex items-baseline gap-1">
               <span className="text-4xl font-semibold">{plan?.price ?? ''}</span>
-              <span className="text-stone-500">{plan ? (plan.interval === 'lifetime' ? 'lifetime' : `/${plan.interval}`) : ''}</span>
+              <span className="text-stone-500">{plan ? (plan.interval === 'lifetime' ? t('bill.lifetime') : `/${plan.interval}`) : ''}</span>
             </div>
             <ul className="mt-4 space-y-1.5 text-sm">
-              {['Unlimited websites', 'Unlimited events', 'Revenue attribution, journeys, live globe'].map((f) => (
+              {[t('bill.featWebsites'), t('bill.featEvents'), t('bill.featRevenue')].map((f) => (
                 <li key={f}>
                   <span className="text-emerald-600">✓</span> {f}
                 </li>
@@ -162,14 +169,14 @@ export function Billing() {
                 data-ml-goal-plan={plan.interval === 'lifetime' ? 'lifetime' : plan.interval}
                 data-ml-goal-price={plan.price}
               >
-                Pay {priceLabel(plan)} →
+                {tf('bill.pay', { label: plan.interval === 'lifetime' ? `${plan.price} ${t('bill.lifetime')}` : `${plan.price}/${plan.interval}` })}
               </a>
             ) : (
-              <p className="mt-6 text-sm text-stone-500">Checkout isn't configured yet.</p>
+              <p className="mt-6 text-sm text-stone-500">{t('bill.noCheckout')}</p>
             )}
             {plan?.spots && plan.spotsLeft !== null ? (
               <p className="mt-3 text-center text-xs text-stone-500">
-                {plan.spotsLeft} of {plan.spots} spots left at this price{plan.nextPrice ? `, then ${plan.nextPrice}` : ''}
+                {tf('bill.spotsLeft', { left: plan.spotsLeft, total: plan.spots })}{plan.nextPrice ? tf('bill.spotsLeftThen', { next: plan.nextPrice }) : ''}
               </p>
             ) : null}
             {plan?.monthly && <MonthlyOption price={plan.monthly.price} lifetime={plan.price} />}
@@ -177,7 +184,7 @@ export function Billing() {
         )}
       </div>
       <p className="mt-6 text-center text-xs text-stone-400">
-        <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund">Refunds</a>
+        <a href="/terms">{t('bill.terms')}</a> · <a href="/privacy">{t('bill.privacy')}</a> · <a href="/refund">{t('bill.refunds')}</a>
       </p>
     </div>
   );

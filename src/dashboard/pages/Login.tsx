@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
+import { LanguageSelect } from '../components/LanguageSelect';
 import { Logo } from '../components/Logo';
+import { useT } from '../lib/i18n';
 
 export function Login({ onLogin }: { onLogin: () => void }) {
+  const t = useT();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -27,16 +30,19 @@ export function Login({ onLogin }: { onLogin: () => void }) {
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
       <form onSubmit={submit} className="card w-full max-w-sm p-8">
-        <Logo />
-        <h1 className="mt-6 text-2xl font-semibold">Welcome back</h1>
-        <p className="mt-1 text-sm text-stone-500">Revenue-first analytics for your websites.</p>
+        <div className="flex items-start justify-between">
+          <Logo />
+          <LanguageSelect />
+        </div>
+        <h1 className="mt-6 text-2xl font-semibold">{t('login.welcome')}</h1>
+        <p className="mt-1 text-sm text-stone-500">{t('login.tagline')}</p>
         <label className="label mt-6" htmlFor="pw">
-          Password
+          {t('login.password')}
         </label>
         <input id="pw" type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
         {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
         <button className="btn-dark mt-6 w-full" disabled={busy || !password}>
-          {busy ? 'Signing in…' : 'Sign in'}
+          {busy ? t('login.signingIn') : t('login.signIn')}
         </button>
       </form>
     </div>

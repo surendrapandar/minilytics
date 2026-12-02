@@ -7,6 +7,7 @@ import { Legal } from './pages/Legal';
 import { Login } from './pages/Login';
 import { Settings } from './pages/Settings';
 import { useTheme } from './lib/theme';
+import { t } from './lib/i18n';
 import { Sites } from './pages/Sites';
 
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}) {
@@ -64,10 +65,10 @@ function usePageMeta(path: string) {
 function NotFound() {
   return (
     <div className="mx-auto max-w-md px-4 py-24 text-center">
-      <h1 className="text-3xl font-semibold tracking-tight">Page not found</h1>
-      <p className="mt-3 text-stone-600">This page doesn't exist or has moved.</p>
+      <h1 className="text-3xl font-semibold tracking-tight">{t('common.pageNotFound')}</h1>
+      <p className="mt-3 text-stone-600">{t('common.pageNotFoundDesc')}</p>
       <a href="/" className="btn mt-6 inline-flex">
-        Go to Minilytics
+        {t('common.goHome')}
       </a>
     </div>
   );

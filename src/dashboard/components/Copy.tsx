@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { t } from '../lib/i18n';
 
 export const SMALL_BUTTON = 'rounded-md px-2 py-0.5 text-xs font-medium transition';
 
-export function CopyButton({ text, label = 'Copy', className = '' }: { text: string; label?: string; className?: string }) {
+export function CopyButton({ text, label, className = '' }: { text: string; label?: string; className?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -13,7 +14,7 @@ export function CopyButton({ text, label = 'Copy', className = '' }: { text: str
         setTimeout(() => setCopied(false), 1500);
       }}
     >
-      {copied ? '✓ Copied' : label}
+      {copied ? t('common.copied') : (label ?? t('common.copy'))}
     </button>
   );
 }
