@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { RowsSkeleton } from './Skeleton';
 import { usePref } from '../lib/prefs';
 import { qs, type BreakdownRow } from '../lib/api';
 import { useDash } from '../lib/context';
@@ -116,7 +117,8 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
             className={`group relative flex h-9 items-center rounded-lg transition-colors ${tab.filter ? 'cursor-pointer' : ''}`}
             onClick={() => onPick?.(r)}
           >
-            <div className="absolute inset-0 flex">
+            {/* The bar grows from the left on first show, one row after the other. */}
+            <div className="ml-bar-grow absolute inset-0 flex" style={{ animationDelay: `${i * 35}ms` }}>
               <div className="rounded-l-lg bg-indigo-50/70 transition-all group-hover:bg-indigo-100/70" style={{ width: `${vw}%`, minWidth: r.visitors ? 4 : 0 }} />
               {rw > 0 && <div className="rounded-r-lg bg-emerald-50 transition-all group-hover:bg-emerald-100/70" style={{ width: `${rw}%` }} />}
             </div>
@@ -179,8 +181,9 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
           <Glyph name="arrowUpDown" size={13} className="text-zinc-400" />
         </button>
       </div>
-      <div className={`flex-1 ${loading && !data ? 'animate-pulse' : ''}`}>
+      <div className={`flex-1 transition-opacity duration-300 ${loading && data ? 'opacity-50' : ''}`}>
         {error && <p className="p-3 text-xs text-red-600">{error}</p>}
+        {!data && !error && <RowsSkeleton rows={7} />}
         {data && data.length === 0 && <p className="p-6 text-center text-xs text-zinc-400">No data for this period</p>}
         {data && <Bars rows={data} dim={active} tab={tab} sort={sort} limit={10} onPick={pick} />}
       </div>

@@ -51,6 +51,28 @@ body { font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11', 'tnum' 1; -webkit-
 /* iOS zooms into any field under 16px when it gets focus: keep fields at 16px on touch screens. */
 @media (pointer: coarse) { input, select, textarea, .input { font-size: 16px; } }
 
+/* Entrance motion, only under html.ml-motion (lib/motion.ts): on by default unless the OS asks for reduced motion. */
+/* Breakdown bars grow from the left when a row first shows (Panel.tsx). */
+.ml-motion .ml-bar-grow { transform-origin: left; animation: ml-bar-grow 650ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* Cards on the websites page fade and rise into place (Sites.tsx). */
+.ml-motion .ml-rise { animation: ml-rise 500ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+/* Modals: the backdrop fades in, the panel pops up slightly (Modal.tsx). */
+.ml-motion .ml-fade { animation: ml-fade 160ms ease-out; }
+.ml-motion .ml-pop { animation: ml-pop 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes ml-bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes ml-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ml-fade { from { opacity: 0; } }
+@keyframes ml-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+
+/* Loading placeholders (components/Skeleton.tsx): a soft sheen sweeps across them. */
+.ml-skel { position: relative; overflow: hidden; }
+.ml-motion .ml-skel::after {
+  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(var(--ink) / 0.06), transparent);
+  animation: ml-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes ml-shimmer { to { transform: translateX(100%); } }
+
 /* Refresh icon (components/RefreshButton.tsx): turns at least once per click and stops at the end of a turn. */
 .ml-spin { animation: ml-spin 0.8s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
 @keyframes ml-spin { to { transform: rotate(360deg); } }

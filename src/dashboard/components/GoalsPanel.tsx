@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RowsSkeleton } from './Skeleton';
 import { Glyph } from './Glyph';
 import { usePref } from '../lib/prefs';
 import { api, qs, type BreakdownRow } from '../lib/api';
@@ -38,7 +39,7 @@ export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
 function Goals({ totalVisitors }: { totalVisitors: number }) {
   const { site, q, reloadKey, money, addFilter } = useDash();
   const { data } = useApi<BreakdownRow[]>(`/api/sites/${site.id}/breakdown?${qs(q, { dim: 'goal' })}`, reloadKey);
-  if (!data) return <div className="h-40 animate-pulse" />;
+  if (!data) return <RowsSkeleton rows={5} />;
   if (!data.length)
     return (
       <div className="p-8 text-center text-sm text-stone-500">
@@ -90,7 +91,7 @@ function Funnels() {
     reloadKey + version,
   );
 
-  if (!funnels) return <div className="h-40 animate-pulse" />;
+  if (!funnels) return <RowsSkeleton rows={5} />;
   if (creating || !funnels.length)
     return (
       <FunnelForm
@@ -269,7 +270,7 @@ function Journey({ search }: { search: string }) {
   const [rematch, setRematch] = useState<string | null>(null);
   const [reasons, setReasons] = useState<{ id: string; name: string | null; matched: boolean; reason: string | null }[]>([]);
   const { data } = useApi<any[]>(`/api/sites/${site.id}/customers?${qs(q)}`, reloadKey + version);
-  if (!data) return <div className="h-40 animate-pulse" />;
+  if (!data) return <RowsSkeleton rows={5} />;
   if (!data.length)
     return <div className="p-8 text-center text-sm text-stone-500">No payments in this period. Connect Dodo Payments or Stripe in site settings to see who paid and where they came from.</div>;
   const unmatched = data.filter((r) => !r.visitor_id).length;
@@ -393,7 +394,7 @@ function Users({ search }: { search: string }) {
   const { site, q, reloadKey, money, openVisitor } = useDash();
   const [all, setAll] = useState(false);
   const { data } = useApi<any[]>(`/api/sites/${site.id}/visitors?${qs(q)}`, reloadKey);
-  if (!data) return <div className="h-40 animate-pulse" />;
+  if (!data) return <RowsSkeleton rows={5} />;
   if (!data.length) return <div className="p-8 text-center text-sm text-stone-500">No visitors in this period.</div>;
   return (
     <div className="overflow-x-auto">

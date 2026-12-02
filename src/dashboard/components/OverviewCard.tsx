@@ -7,6 +7,8 @@ import { NoteIcon, NotesModal } from './ChartNotes';
 import { Avatar } from './Icons';
 import { useDash } from '../lib/context';
 import { bucketLabel, fmtDuration, fmtNumber, fmtPct } from '../lib/format';
+import { useChartAnim, useCountUp } from '../lib/motion';
+import { ChartSkeleton, KpiSkeleton } from './Skeleton';
 
 type Metric = 'visitors' | 'revenue';
 
@@ -30,14 +32,22 @@ function Change({ cur, prev, invert = false }: { cur: number; prev: number; inve
   );
 }
 
+/** A KPI value that counts up to its new value. */
+function CountUp({ value, fmt }: { value: number; fmt: (n: number) => string }) {
+  return <>{fmt(useCountUp(value))}</>;
+}
+
 export function OverviewCard({
   data,
+  loading = false,
   onLive,
   compare,
   setCompare,
   onChanged,
 }: {
   data: Overview | null;
+  /** A new period/filter is loading: the old figures stay, dimmed. */
+  loading?: boolean;
   onLive: () => void;
   compare: boolean;
   setCompare: (on: boolean) => void;
@@ -45,6 +55,7 @@ export function OverviewCard({
   onChanged: () => void;
 }) {
   const { money, openVisitor } = useDash();
+  const anim = useChartAnim();
   const [noteFor, setNoteFor] = useState<{ bucket: string | null } | null>(null);
   const points = data?.series.length ?? 0;
   const customerDot = useMemo(() => makeCustomerDot(points > 45 ? 18 : 24, openVisitor), [points, openVisitor]);
@@ -53,14 +64,15 @@ export function OverviewCard({
   const c = data?.current;
   const p = data?.previous;
 
-  const kpis: { key: keyof Kpis | 'online'; label: string; value: string; invert?: boolean; metric?: Metric; dot?: string }[] = c
+  const convDigits = c && c.conversionRate >= 0.1 ? 0 : 2;
+  const kpis: { key: keyof Kpis; label: string; fmt: (n: number) => string; invert?: boolean; metric?: Metric; dot?: string }[] = c
     ? [
-        { key: 'visitors', label: 'Visitors', value: fmtNumber(c.visitors), metric: 'visitors', dot: 'bg-visitors' },
-        { key: 'revenue', label: 'Revenue', value: money(c.revenue, true), metric: 'revenue', dot: 'bg-revenue' },
-        { key: 'conversionRate', label: 'Conversion rate', value: fmtPct(c.conversionRate, c.conversionRate >= 0.1 ? 0 : 2) },
-        { key: 'revenuePerVisitor', label: 'Revenue/visitor', value: money(c.revenuePerVisitor) },
-        { key: 'bounceRate', label: 'Bounce rate', value: fmtPct(c.bounceRate), invert: true },
-        { key: 'avgDuration', label: 'Session time', value: fmtDuration(c.avgDuration) },
+        { key: 'visitors', label: 'Visitors', fmt: fmtNumber, metric: 'visitors', dot: 'bg-visitors' },
+        { key: 'revenue', label: 'Revenue', fmt: (n) => money(n, true), metric: 'revenue', dot: 'bg-revenue' },
+        { key: 'conversionRate', label: 'Conversion rate', fmt: (n) => fmtPct(n, convDigits) },
+        { key: 'revenuePerVisitor', label: 'Revenue/visitor', fmt: (n) => money(n) },
+        { key: 'bounceRate', label: 'Bounce rate', fmt: (n) => fmtPct(n), invert: true },
+        { key: 'avgDuration', label: 'Session time', fmt: fmtDuration },
       ]
     : [];
 
@@ -80,9 +92,11 @@ export function OverviewCard({
               {k.dot && <span className={`h-2 w-2 rounded-full ${k.dot} ${hidden[k.metric!] ? 'opacity-25' : ''}`} />}
               {k.label}
             </div>
-            <div className="mt-1 text-2xl font-bold tracking-tight text-zinc-900">{k.value}</div>
+            <div className="mt-1 text-2xl font-bold tracking-tight tabular-nums text-zinc-900">
+              <CountUp value={c![k.key]} fmt={k.fmt} />
+            </div>
             <div className="mt-0.5">
-              <Change cur={c![k.key as keyof Kpis]} prev={p![k.key as keyof Kpis]} invert={k.invert} />
+              <Change cur={c![k.key]} prev={p![k.key]} invert={k.invert} />
             </div>
           </button>
         ))}
@@ -95,7 +109,7 @@ export function OverviewCard({
             <div className="mt-0.5 text-xs font-medium text-indigo-600">View map →</div>
           </button>
         )}
-        {!data && <div className="col-span-full h-[98px] animate-pulse bg-zinc-50" />}
+        {!data && Array.from({ length: 7 }, (_, i) => <KpiSkeleton key={i} />)}
       </div>
 
       <div className="flex items-center justify-end gap-2 px-4 pt-4">
@@ -115,7 +129,8 @@ export function OverviewCard({
         </button>
       </div>
 
-      <div className="h-[360px] px-2 pb-3 pt-2 sm:px-4">
+      <div className={`h-[360px] px-2 pb-3 pt-2 transition-opacity duration-300 sm:px-4 ${loading && data ? 'opacity-50' : ''}`}>
+        {!data && <ChartSkeleton />}
         {data && (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={data.series} margin={{ top: hasNotes ? 36 : 14, right: 5, left: 0, bottom: 0 }}>
@@ -162,6 +177,9 @@ export function OverviewCard({
               />
               <Tooltip
                 cursor={{ fill: 'rgba(99, 102, 241, 0.04)' }}
+                // Glides from point to point, quicker than recharts' default 400ms.
+                animationDuration={220}
+                animationEasing="ease-out"
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
                   const d = payload[0].payload as SeriesPoint;
@@ -208,7 +226,7 @@ export function OverviewCard({
                 }}
               />
               {!hidden.revenue && (
-                <Bar yAxisId="r" dataKey="revenue" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+                <Bar yAxisId="r" dataKey="revenue" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={32} {...anim.bar} />
               )}
               {compare && (
                 <Line
@@ -220,7 +238,7 @@ export function OverviewCard({
                   strokeDasharray="4 4"
                   dot={false}
                   activeDot={false}
-                  isAnimationActive={false}
+                  {...anim.line}
                 />
               )}
               {!hidden.visitors && (
@@ -233,12 +251,12 @@ export function OverviewCard({
                   fill="url(#vis)"
                   dot={customerDot}
                   activeDot={{ r: 4, fill: '#6366f1', stroke: 'rgb(var(--surface))', strokeWidth: 2 }}
-                  isAnimationActive={false}
+                  {...anim.line}
                 />
               )}
               {hidden.visitors && !hidden.revenue && (
                 // With the visitors line hidden, the avatars sit on top of the revenue bars instead.
-                <Line yAxisId="r" dataKey="revenue" stroke="none" dot={customerDot} activeDot={false} isAnimationActive={false} legendType="none" />
+                <Line yAxisId="r" dataKey="revenue" stroke="none" dot={customerDot} activeDot={false} {...anim.bar} legendType="none" />
               )}
               {data.series
                 .filter((p) => p.notes.length)

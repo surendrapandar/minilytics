@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DashboardSkeleton } from '../components/Skeleton';
 import { Glyph } from '../components/Glyph';
 import { BotAnalytics } from '../components/BotAnalytics';
 import { navigate } from '../App';
@@ -100,6 +101,7 @@ export function Dashboard({ siteId }: { siteId: string }) {
     };
   }, [site, q, reloadKey, overview?.decimals, addFilter]);
 
+  if (!sites) return <DashboardSkeleton />;
   if (sites && !site) {
     return (
       <div className="p-10 text-center">
@@ -154,6 +156,7 @@ export function Dashboard({ siteId }: { siteId: string }) {
         <div className="mt-5">
           <OverviewCard
             data={overview}
+            loading={loading}
             onLive={() => setLive(true)}
             compare={compare}
             setCompare={setCompare}

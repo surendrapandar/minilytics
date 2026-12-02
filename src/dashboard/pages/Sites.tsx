@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Skel, SiteCardSkeleton, SparkSkeleton } from '../components/Skeleton';
 import { Glyph } from '../components/Glyph';
 import { navigate, useMe } from '../App';
 import { ConnectAI } from '../components/ConnectAI';
@@ -13,6 +14,7 @@ import { Area, Bar, ComposedChart, ResponsiveContainer, YAxis } from 'recharts';
 import { currencyDecimals } from '../../shared/currency';
 import { api, type Site, type SiteSpark } from '../lib/api';
 import { fmtMoney, fmtNumber } from '../lib/format';
+import { useChartAnim, useCountUp } from '../lib/motion';
 import { usePref } from '../lib/prefs';
 import { setTheme, useTheme } from '../lib/theme';
 import { useApi } from '../lib/useApi';
@@ -138,10 +140,16 @@ export function Sites() {
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} />}
-        {sites?.map((s) => {
+        {!sites && !loadError && Array.from({ length: 3 }, (_, i) => <SiteCardSkeleton key={i} />)}
+        {sites?.map((s, i) => {
           const spark = bySite.get(s.id);
           return (
-            <button key={s.id} onClick={() => navigate(`/site/${s.id}`)} className="card p-5 text-left border border-zinc-200/80 shadow-sm transition hover:border-zinc-300 hover:shadow-md">
+            <button
+              key={s.id}
+              onClick={() => navigate(`/site/${s.id}`)}
+              // Cards rise into place one after the other.
+              style={{ animationDelay: `${(i + (sites.length > 1 ? 1 : 0)) * 60}ms` }}
+              className="ml-rise card p-5 text-left border border-zinc-200/80 shadow-sm transition hover:border-zinc-300 hover:shadow-md">
               <div className="flex items-center gap-3">
                 <Favicon domain={s.domain} size={22} />
                 <div className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-900">{s.name}</div>
@@ -167,7 +175,8 @@ export function Sites() {
  * Revenue from sites in different currencies is shown as one total in the main currency (the one most of
  * the money is in), at today's rate. convert() returns null for a currency whose rate isn't known (yet).
  */
-type ToMain = { main: string; convert: (amount: number, currency: string) => number | null };
+/** `ready` turns true once the rates are in (at once with a single currency), so charts draw once, converted. */
+type ToMain = { main: string; ready: boolean; convert: (amount: number, currency: string) => number | null };
 
 function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMain {
   const byCurrency = useMemo(() => {
@@ -182,6 +191,8 @@ function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMa
   const main = [...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sites?.[0]?.currency ?? 'USD';
   const others = [...byCurrency.keys()].filter((c) => c !== main).sort().join(',');
   const [rates, setRates] = useState<Record<string, number>>({});
+  // The currencies the rates were last fetched for: until they match, conversions are pending.
+  const [ratesFor, setRatesFor] = useState('');
   useEffect(() => {
     if (!others) return;
     let alive = true;
@@ -191,7 +202,11 @@ function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMa
           .then((r) => [c, r.rate] as const)
           .catch(() => [c, null] as const),
       ),
-    ).then((list) => alive && setRates(Object.fromEntries(list.filter(([, r]) => r)) as Record<string, number>));
+    ).then((list) => {
+      if (!alive) return;
+      setRates(Object.fromEntries(list.filter(([, r]) => r)) as Record<string, number>);
+      setRatesFor(`${main}:${others}`);
+    });
     return () => {
       alive = false;
     };
@@ -199,47 +214,56 @@ function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMa
   return useMemo(
     () => ({
       main,
+      ready: !others || ratesFor === `${main}:${others}`,
       convert: (amount, currency) => {
         if (currency === main) return amount;
         const rate = rates[currency];
         return rate ? Math.round((amount / 10 ** currencyDecimals(currency)) * rate * 10 ** currencyDecimals(main)) : null;
       },
     }),
-    [main, rates],
+    [main, rates, others, ratesFor],
   );
 }
 
 /** One total in the main currency; the per-currency amounts are in the tooltip. Falls back to listing them while a rate is missing. */
 function Revenue({ parts, toMain }: { parts?: { currency: string; amount: number }[]; toMain: ToMain }) {
-  if (!parts) return <>—</>;
+  if (!parts) return <Skel className="inline-block h-3.5 w-12 align-middle" />;
   const byCurrency = new Map<string, number>();
   for (const p of parts) byCurrency.set(p.currency, (byCurrency.get(p.currency) ?? 0) + p.amount);
   const paid = [...byCurrency].filter(([, a]) => a !== 0);
   const fmt = (n: number, c: string) => fmtMoney(n, c, currencyDecimals(c), true);
   if (paid.length <= 1) {
     const [c, a] = paid[0] ?? [parts[0]?.currency ?? toMain.main, 0];
-    return <>{fmt(a, c)}</>;
+    return <CountUp value={a} fmt={(n) => fmt(n, c)} />;
   }
   const converted = paid.map(([c, a]) => toMain.convert(a, c));
   if (converted.some((v) => v === null)) return <>{paid.map(([c, a]) => fmt(a, c)).join(' + ')}</>;
   const total = converted.reduce<number>((n, v) => n + (v ?? 0), 0);
   return (
     <span className="cursor-help" title={`${paid.map(([c, a]) => fmtMoney(a, c, currencyDecimals(c))).join(' + ')}, converted at today's rate`}>
-      {fmt(total, toMain.main)}
+      <CountUp value={total} fmt={(n) => fmt(n, toMain.main)} />
     </span>
   );
 }
 
 /** Every site added together, revenue in the main currency (bars included, so they don't add euros to dollars). */
 function AllSitesCard({ sites, sparks, toMain }: { sites: Site[]; sparks: SiteSpark[] | null; toMain: ToMain }) {
-  const currency = new Map(sites.map((s) => [s.id, s.currency]));
-  const series = sparks?.[0]?.series.map((_, i) => ({
-    visitors: sparks.reduce((n, s) => n + s.series[i].visitors, 0),
-    revenue: sparks.reduce((n, s) => n + (toMain.convert(s.series[i].revenue, currency.get(s.id) ?? 'USD') ?? 0), 0),
-  }));
+  const currency = useMemo(() => new Map(sites.map((s) => [s.id, s.currency])), [sites]);
+  // Computed once per data change: a new array on every render would restart the chart's animation, and
+  // waiting for the rates keeps it from drawing unconverted and then jumping to the converted amounts.
+  const series = useMemo(
+    () =>
+      toMain.ready
+        ? sparks?.[0]?.series.map((_, i) => ({
+            visitors: sparks.reduce((n, s) => n + s.series[i].visitors, 0),
+            revenue: sparks.reduce((n, s) => n + (toMain.convert(s.series[i].revenue, currency.get(s.id) ?? 'USD') ?? 0), 0),
+          }))
+        : undefined,
+    [sparks, toMain, currency],
+  );
   const online = sparks?.reduce((n, s) => n + s.online, 0) ?? 0;
   return (
-    <div className="card p-5">
+    <div className="ml-rise card p-5">
       <div className="flex items-center gap-3">
         <div className="flex -space-x-2">
           {sites.slice(0, 3).map((s) => (
@@ -267,7 +291,8 @@ function Online({ n }: { n: number }) {
 }
 
 function Sparkline({ series }: { series?: { visitors: number; revenue: number }[] }) {
-  if (!series) return <div className="mt-4 h-20 animate-pulse rounded-lg bg-zinc-100" />;
+  const anim = useChartAnim();
+  if (!series) return <SparkSkeleton />;
   return (
     <div className="mt-4 h-20">
       <ResponsiveContainer width="100%" height="100%">
@@ -280,18 +305,22 @@ function Sparkline({ series }: { series?: { visitors: number; revenue: number }[
           </defs>
           <YAxis yAxisId="v" hide domain={[0, 'dataMax']} />
           <YAxis yAxisId="r" hide domain={[0, 'dataMax']} />
-          <Bar yAxisId="r" dataKey="revenue" fill="#10b981" radius={[2, 2, 0, 0]} maxBarSize={6} isAnimationActive={false} />
-          <Area yAxisId="v" type="monotone" dataKey="visitors" stroke="#6366f1" strokeWidth={2} fill="url(#spark-fill)" isAnimationActive={false} />
+          <Bar yAxisId="r" dataKey="revenue" fill="#10b981" radius={[2, 2, 0, 0]} maxBarSize={6} {...anim.bar} />
+          <Area yAxisId="v" type="monotone" dataKey="visitors" stroke="#6366f1" strokeWidth={2} fill="url(#spark-fill)" {...anim.line} />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
   );
 }
 
+function CountUp({ value, fmt }: { value: number; fmt: (n: number) => string }) {
+  return <>{fmt(useCountUp(value))}</>;
+}
+
 function Totals({ visitors, revenue, toMain }: { visitors?: number; revenue?: { currency: string; amount: number }[]; toMain: ToMain }) {
   return (
     <div className="mt-3 text-sm tabular-nums text-stone-500">
-      <span className="font-semibold text-ink">{visitors === undefined ? '—' : fmtNumber(visitors)}</span> {visitors === 1 ? 'visitor' : 'visitors'}
+      <span className="font-semibold text-ink">{visitors === undefined ? <Skel className="inline-block h-3.5 w-10 align-middle" /> : <CountUp value={visitors} fmt={fmtNumber} />}</span> {visitors === 1 ? 'visitor' : 'visitors'}
       {' · '}
       <span className="font-semibold text-ink">
         <Revenue parts={revenue} toMain={toMain} />

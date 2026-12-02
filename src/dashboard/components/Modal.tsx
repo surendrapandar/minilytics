@@ -28,11 +28,11 @@ export function Modal({
   if (!open) return null;
   return (
     // Always centred; a tall modal keeps its header in view and scrolls its body instead of running off the screen.
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/30 p-3 backdrop-blur-sm dark:bg-black/60 sm:p-6" onMouseDown={onClose}>
+    <div className="ml-fade fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/30 p-3 backdrop-blur-sm dark:bg-black/60 sm:p-6" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
-        className={`card flex max-h-full w-full ${width} flex-col overflow-hidden p-0 shadow-2xl`}
+        className={`ml-pop card flex max-h-full w-full ${width} flex-col overflow-hidden p-0 shadow-2xl`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         {title && (
