@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BackButton } from '../components/BackButton';
 import { Code, CopyButton, CopyField } from '../components/Copy';
-import { navigate } from '../App';
+import { navigate, useMe } from '../App';
 import { Favicon } from '../components/Icons';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
 import { BOT_SNIPPET, buildAiPrompt } from '../lib/aiPrompt';
 import { api, type Site } from '../lib/api';
 import { fmtMoney } from '../lib/format';
+import { ChangePasswordForm } from '../components/ChangePassword';
 import { DatafastImport } from '../components/DatafastImport';
 import { POLAR_API_VERSION } from '../../shared/polar';
 
@@ -64,6 +65,7 @@ function Step({ n, title, children }: { n: number; title: ReactNode; children?: 
 }
 
 export function Settings({ siteId }: { siteId: string }) {
+  const { me } = useMe();
   const [site, setSite] = useState<Site | null>(null);
   const [form, setForm] = useState<Partial<Site>>({});
   const [saved, setSaved] = useState('');
@@ -182,6 +184,7 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
         <DatafastImport site={site} onSuccess={() => setSaved('Data imported!')} />
       </Section>
 
+      {!me.hosted && <ChangePassword />}
       <Section title="General">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -578,6 +581,20 @@ function AiSetup({ site, origin }: { site: Site; origin: string }) {
       </button>
       {open && <pre className="code mt-3 max-h-96 whitespace-pre-wrap">{prompt}</pre>}
     </section>
+  );
+}
+
+
+/**
+ * Change the dashboard password from inside the panel (self-hosted only).
+ * The form itself lives in components/ChangePassword.tsx so the Sites page
+ * user menu can show the same form in a modal next to "Log out".
+ */
+function ChangePassword() {
+  return (
+    <Section title="Change password" desc="Change the dashboard sign-in password. You will be signed out and need to sign in again with the new password.">
+      <ChangePasswordForm />
+    </Section>
   );
 }
 

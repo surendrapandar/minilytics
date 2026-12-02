@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { navigate, useMe } from '../App';
+import { ChangePasswordForm } from '../components/ChangePassword';
 import { ConnectAI } from '../components/ConnectAI';
 import { Favicon } from '../components/Icons';
 import { Logo } from '../components/Logo';
@@ -29,6 +30,7 @@ export function Sites() {
   const [adding, setAdding] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [notifying, setNotifying] = useState(false);
+  const [changingPw, setChangingPw] = useState(false);
   const dark = useTheme() === 'dark';
   const [period, setPeriod] = usePref('ml_sites_period', '30d');
   const [reloadKey, setReloadKey] = useState(0);
@@ -104,6 +106,11 @@ export function Sites() {
                   {dark ? '☀️ Light mode' : '🌙 Dark mode'}
                 </button>
                 <div className="my-1 border-t border-zinc-100" />
+                {!me.hosted && (
+                  <button className={MENU_ITEM} onClick={() => (close(), setChangingPw(true))}>
+                    🔑 Change password
+                  </button>
+                )}
                 <button className={MENU_ITEM} onClick={logout}>
                   ↪ Log out
                 </button>
@@ -161,6 +168,10 @@ export function Sites() {
       <AddSite open={adding} onClose={() => setAdding(false)} />
       <ConnectAI open={connecting} onClose={() => setConnecting(false)} />
       <NotificationsModal open={notifying} onClose={() => setNotifying(false)} sites={sites ?? []} />
+      <Modal open={changingPw} onClose={() => setChangingPw(false)} title="Change password" width="max-w-md">
+        <p className="mb-4 text-sm text-stone-500">Change the dashboard sign-in password. You will be signed out and need to sign in again with the new password.</p>
+        <ChangePasswordForm />
+      </Modal>
     </div>
   );
 }
