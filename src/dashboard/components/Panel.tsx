@@ -7,6 +7,9 @@ import { useApi } from '../lib/useApi';
 import { BrowserIcon, ChannelIcon, DeviceIcon, Favicon, Flag, OSIcon, SourceIcon } from './Icons';
 import { Modal } from './Modal';
 
+// On a phone, focusing the search would pull up the keyboard over the list the modal just opened.
+const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
 export interface TabDef {
   label: string;
   dim: string;
@@ -186,7 +189,7 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
         </button>
       )}
       <Modal open={details} onClose={() => setDetails(false)} title={tab.label} width="max-w-3xl">
-        <input className="input mb-4" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+        <input className="input mb-4" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus={!TOUCH} />
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>

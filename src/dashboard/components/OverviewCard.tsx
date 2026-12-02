@@ -10,6 +10,13 @@ import { bucketLabel, fmtDuration, fmtNumber, fmtPct } from '../lib/format';
 
 type Metric = 'visitors' | 'revenue';
 
+/** The smallest 1/2/2.5/5 × 10ⁿ at or above v (at least 1). */
+function niceStep(v: number) {
+  if (!(v > 1)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  return ([1, 2, 2.5, 5, 10].find((m) => m * p >= v) ?? 10) * p;
+}
+
 function Change({ cur, prev, invert = false }: { cur: number; prev: number; invert?: boolean }) {
   if (!prev) return <span className="text-xs text-stone-400">—</span>;
   const pct = (cur - prev) / prev;
@@ -149,7 +156,9 @@ export function OverviewCard({
                 tickFormatter={(v) => money(v, true)}
                 hide={hidden.revenue}
                 // Headroom keeps revenue bars in the lower part of the chart, under the visitors line.
-                domain={[0, (max: number) => Math.max(1, Math.ceil(max * 1.6))]}
+                // Four round steps (0, 250, 500...) instead of uneven ticks like 0, 1,343, 2,686.
+                domain={[0, (max: number) => niceStep((max * 1.6) / 4) * 4]}
+                tickCount={5}
               />
               <Tooltip
                 cursor={{ fill: 'rgba(99, 102, 241, 0.04)' }}

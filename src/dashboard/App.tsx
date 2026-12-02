@@ -87,10 +87,16 @@ export function App() {
   const theme = useTheme();
   // The public homepage and legal pages stay light; only the app follows the theme.
   const dark = theme === 'dark' && !!me && !LEGAL.test(path) && !(me.hosted && !me.loggedIn);
+  const known = !!me;
   useEffect(() => {
+    // Until we know who is signed in, keep what index.html painted, so a reload doesn't flash light then dark.
+    if (!known) return;
     document.documentElement.classList.toggle('dark', dark);
+    try {
+      localStorage.setItem('ml_dark', dark ? '1' : '0'); // read by index.html on the next load
+    } catch {}
     setTag('meta[name="theme-color"]', meta('theme-color'), 'content', dark ? '#09090b' : '#ffffff');
-  }, [dark]);
+  }, [dark, known]);
 
   const refresh = useCallback(async () => {
     const r = await api<Me>('/api/auth/me').catch(() => ({ loggedIn: false, hosted: false, user: null }) as Me);

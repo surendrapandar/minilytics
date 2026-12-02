@@ -183,7 +183,7 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
       </Section>
 
       <Section title="General">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="label">Name</label>
             <input className="input" value={form.name ?? ''} onChange={(e) => set({ name: e.target.value })} />
@@ -606,7 +606,7 @@ function LinkBuilder({ domain }: { domain: string }) {
   } catch {}
   return (
     <Section title="Link builder" desc="Tag the link in each post to see which one brought visitors and revenue (Referrer → Campaign)." docs="tracking-a-specific-tweet--article">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="sm:col-span-3">
           <label className="label">Page</label>
           <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} />

@@ -47,3 +47,10 @@ body { font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11', 'tnum' 1; -webkit-
   .tab-active { @apply bg-surface text-zinc-900 shadow-sm border border-zinc-200/60; }
   .code { @apply block overflow-x-auto whitespace-pre rounded-lg bg-zinc-950 p-4 font-mono text-[13px] leading-relaxed text-zinc-200 border border-zinc-800; }
 }
+
+/* iOS zooms into any field under 16px when it gets focus: keep fields at 16px on touch screens. */
+@media (pointer: coarse) { input, select, textarea, .input { font-size: 16px; } }
+
+/* Refresh icon (components/RefreshButton.tsx): turns at least once per click and stops at the end of a turn. */
+.ml-spin { animation: ml-spin 0.8s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+@keyframes ml-spin { to { transform: rotate(360deg); } }

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { navigate, useMe } from '../App';
 import { ConnectAI } from '../components/ConnectAI';
 import { Favicon } from '../components/Icons';
 import { Logo } from '../components/Logo';
 import { Modal } from '../components/Modal';
+import { RefreshButton } from '../components/RefreshButton';
 import { NotificationsModal } from '../components/NotificationsModal';
 import { Dropdown } from '../components/Toolbar';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
@@ -53,6 +54,7 @@ export function Sites() {
   }
 
   const bySite = new Map(sparks?.map((s) => [s.id, s]));
+  const toMain = useMainCurrency(sites, sparks);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
@@ -123,12 +125,7 @@ export function Sites() {
               </button>
             ))}
           </div>
-          <button className="btn h-9 w-9 px-0 text-zinc-600" onClick={() => setReloadKey((k) => k + 1)} aria-label="Refresh" title="Refresh">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>
-              <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
-              <path d="M21 3v5h-5" />
-            </svg>
-          </button>
+          <RefreshButton className="btn h-9 w-9 px-0 text-zinc-600" onClick={() => setReloadKey((k) => k + 1)} loading={loading} title="Refresh (also every minute)" />
         </div>
       </div>
 
@@ -139,7 +136,7 @@ export function Sites() {
       )}
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} />}
+        {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} />}
         {sites?.map((s) => {
           const spark = bySite.get(s.id);
           return (
@@ -150,7 +147,7 @@ export function Sites() {
                 {!!spark?.online && <Online n={spark.online} />}
               </div>
               <Sparkline series={spark?.series} />
-              <Totals visitors={spark?.visitors} revenue={spark ? [{ currency: s.currency, amount: spark.revenue }] : undefined} />
+              <Totals visitors={spark?.visitors} revenue={spark ? [{ currency: s.currency, amount: spark.revenue }] : undefined} toMain={toMain} />
             </button>
           );
         })}
@@ -165,18 +162,80 @@ export function Sites() {
   );
 }
 
-/** Every site added together. Revenue is only summed within a currency. */
-function AllSitesCard({ sites, sparks }: { sites: Site[]; sparks: SiteSpark[] | null }) {
+/**
+ * Revenue from sites in different currencies is shown as one total in the main currency (the one most of
+ * the money is in), at today's rate. convert() returns null for a currency whose rate isn't known (yet).
+ */
+type ToMain = { main: string; convert: (amount: number, currency: string) => number | null };
+
+function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMain {
+  const byCurrency = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of sparks ?? []) {
+      const c = sites?.find((x) => x.id === s.id)?.currency ?? 'USD';
+      m.set(c, (m.get(c) ?? 0) + s.revenue / 10 ** currencyDecimals(c));
+    }
+    return m;
+  }, [sites, sparks]);
+  // Ranked by major units, which is close enough to pick the main currency without a rate.
+  const main = [...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sites?.[0]?.currency ?? 'USD';
+  const others = [...byCurrency.keys()].filter((c) => c !== main).sort().join(',');
+  const [rates, setRates] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!others) return;
+    let alive = true;
+    Promise.all(
+      others.split(',').map((c) =>
+        api<{ rate: number | null }>(`/api/fx?from=${c}&to=${main}`)
+          .then((r) => [c, r.rate] as const)
+          .catch(() => [c, null] as const),
+      ),
+    ).then((list) => alive && setRates(Object.fromEntries(list.filter(([, r]) => r)) as Record<string, number>));
+    return () => {
+      alive = false;
+    };
+  }, [main, others]);
+  return useMemo(
+    () => ({
+      main,
+      convert: (amount, currency) => {
+        if (currency === main) return amount;
+        const rate = rates[currency];
+        return rate ? Math.round((amount / 10 ** currencyDecimals(currency)) * rate * 10 ** currencyDecimals(main)) : null;
+      },
+    }),
+    [main, rates],
+  );
+}
+
+/** One total in the main currency; the per-currency amounts are in the tooltip. Falls back to listing them while a rate is missing. */
+function Revenue({ parts, toMain }: { parts?: { currency: string; amount: number }[]; toMain: ToMain }) {
+  if (!parts) return <>—</>;
+  const byCurrency = new Map<string, number>();
+  for (const p of parts) byCurrency.set(p.currency, (byCurrency.get(p.currency) ?? 0) + p.amount);
+  const paid = [...byCurrency].filter(([, a]) => a !== 0);
+  const fmt = (n: number, c: string) => fmtMoney(n, c, currencyDecimals(c), true);
+  if (paid.length <= 1) {
+    const [c, a] = paid[0] ?? [parts[0]?.currency ?? toMain.main, 0];
+    return <>{fmt(a, c)}</>;
+  }
+  const converted = paid.map(([c, a]) => toMain.convert(a, c));
+  if (converted.some((v) => v === null)) return <>{paid.map(([c, a]) => fmt(a, c)).join(' + ')}</>;
+  const total = converted.reduce<number>((n, v) => n + (v ?? 0), 0);
+  return (
+    <span className="cursor-help" title={`${paid.map(([c, a]) => fmtMoney(a, c, currencyDecimals(c))).join(' + ')}, converted at today's rate`}>
+      {fmt(total, toMain.main)}
+    </span>
+  );
+}
+
+/** Every site added together, revenue in the main currency (bars included, so they don't add euros to dollars). */
+function AllSitesCard({ sites, sparks, toMain }: { sites: Site[]; sparks: SiteSpark[] | null; toMain: ToMain }) {
   const currency = new Map(sites.map((s) => [s.id, s.currency]));
   const series = sparks?.[0]?.series.map((_, i) => ({
     visitors: sparks.reduce((n, s) => n + s.series[i].visitors, 0),
-    revenue: sparks.reduce((n, s) => n + s.series[i].revenue, 0),
+    revenue: sparks.reduce((n, s) => n + (toMain.convert(s.series[i].revenue, currency.get(s.id) ?? 'USD') ?? 0), 0),
   }));
-  const revenue = new Map<string, number>();
-  for (const s of sparks ?? []) {
-    const c = currency.get(s.id) ?? 'USD';
-    revenue.set(c, (revenue.get(c) ?? 0) + s.revenue);
-  }
   const online = sparks?.reduce((n, s) => n + s.online, 0) ?? 0;
   return (
     <div className="card p-5">
@@ -192,7 +251,7 @@ function AllSitesCard({ sites, sparks }: { sites: Site[]; sparks: SiteSpark[] | 
         {!!online && <Online n={online} />}
       </div>
       <Sparkline series={series} />
-      <Totals visitors={sparks?.reduce((n, s) => n + s.visitors, 0)} revenue={sparks ? [...revenue].map(([currency, amount]) => ({ currency, amount })) : undefined} />
+      <Totals visitors={sparks?.reduce((n, s) => n + s.visitors, 0)} revenue={sparks?.map((s) => ({ currency: currency.get(s.id) ?? 'USD', amount: s.revenue }))} toMain={toMain} />
     </div>
   );
 }
@@ -228,14 +287,13 @@ function Sparkline({ series }: { series?: { visitors: number; revenue: number }[
   );
 }
 
-function Totals({ visitors, revenue }: { visitors?: number; revenue?: { currency: string; amount: number }[] }) {
-  const paid = revenue?.filter((r) => r.amount !== 0) ?? [];
+function Totals({ visitors, revenue, toMain }: { visitors?: number; revenue?: { currency: string; amount: number }[]; toMain: ToMain }) {
   return (
-    <div className="mt-3 text-sm text-stone-500">
-      <span className="font-semibold text-ink">{visitors === undefined ? '—' : fmtNumber(visitors)}</span> visitors
+    <div className="mt-3 text-sm tabular-nums text-stone-500">
+      <span className="font-semibold text-ink">{visitors === undefined ? '—' : fmtNumber(visitors)}</span> {visitors === 1 ? 'visitor' : 'visitors'}
       {' · '}
       <span className="font-semibold text-ink">
-        {revenue === undefined ? '—' : paid.length ? paid.map((r) => fmtMoney(r.amount, r.currency, currencyDecimals(r.currency), true)).join(' + ') : fmtMoney(0, revenue[0]?.currency ?? 'USD', 0)}
+        <Revenue parts={revenue} toMain={toMain} />
       </span>{' '}
       revenue
     </div>

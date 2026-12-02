@@ -11,7 +11,7 @@ import { rememberOwnerDevice } from './owner';
 import { mcpOther, mcpPost } from './mcp';
 import { authorizePage, authorizeSubmit, authServerMetadata, protectedResourceMetadata, registerClient, revoke, token } from './oauth';
 import { createPersonalToken, listTokens, revokeGrant } from './tokens';
-import { convertForeignPayments } from './fx';
+import { convertForeignPayments, getRate } from './fx';
 import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 import { handleClearDatafastImport, handleImportBatch } from './importer';
 import { handlePolarImport, handlePolarWebhook } from './polar';
@@ -211,6 +211,15 @@ app.get('/api/sites-overview', async (c) => {
   const access = siteAccessSql(c.env, c.get('user'));
   const rows = await c.env.DB.prepare(`SELECT s.id FROM sites s WHERE ${access.sql}`).bind(...access.params).all<{ id: string }>();
   return c.json(await sparklines(c.env.DB, rows.results.map((r) => r.id), c.req.query('period') ?? '30d'));
+});
+
+// Today's rate between two currencies, so the all-websites view can add revenue from sites in different currencies.
+app.use('/api/fx', requireUser);
+app.get('/api/fx', async (c) => {
+  const from = (c.req.query('from') ?? '').toUpperCase();
+  const to = (c.req.query('to') ?? '').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return c.json({ error: 'Give from and to as currency codes' }, 400);
+  return c.json({ rate: await getRate(c.env.DB, from, to, Date.now()) });
 });
 
 app.post('/api/sites', async (c) => {
