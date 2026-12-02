@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { navigate } from '../App';
 import type { Overview, Query, Site } from '../lib/api';
 import { ThemeToggle } from './ThemeToggle';
 import { dayInTz } from '../lib/format';
 import { BackButton } from './BackButton';
 import { Favicon } from './Icons';
+import { Dropdown } from './Dropdown';
+
+export { Dropdown };
 
 export const PERIODS: { value: string; label: string }[] = [
   { value: 'today', label: 'Today' },
@@ -36,29 +39,6 @@ function granularitiesForSpan(span: number): Granularity[] {
   if (span <= 120 * day + hour) return ['day', 'week', 'month'];
   if (span <= 400 * day + hour) return ['week', 'month'];
   return ['month'];
-}
-
-export function Dropdown({ button, children, align = 'left', className = '' }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; className?: string }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const on = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', on);
-    return () => document.removeEventListener('mousedown', on);
-  }, [open]);
-  return (
-    <div className={`relative flex ${className}`} ref={ref}>
-      <div className="flex" onClick={() => setOpen((o) => !o)}>
-        {button}
-      </div>
-      {open && (
-        <div className={`card absolute top-full z-40 mt-2 min-w-[200px] overflow-hidden p-1 ${align === 'right' ? 'right-0' : 'left-0'}`}>
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 const Chevron = () => (

@@ -12,7 +12,7 @@ import { currencyDecimals } from '../../shared/currency';
 import { api, type Site, type SiteSpark } from '../lib/api';
 import { fmtMoney, fmtNumber } from '../lib/format';
 import { usePref } from '../lib/prefs';
-import { setTheme, useTheme } from '../lib/theme';
+import { ThemeSegmented } from '../components/ThemeToggle';
 import { useApi } from '../lib/useApi';
 
 const PERIODS = [
@@ -29,7 +29,6 @@ export function Sites() {
   const [adding, setAdding] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [notifying, setNotifying] = useState(false);
-  const dark = useTheme() === 'dark';
   const [period, setPeriod] = usePref('ml_sites_period', '30d');
   const [reloadKey, setReloadKey] = useState(0);
   const { data: sites, loading: loadingSites, error: sitesError } = useApi<Site[]>('/api/sites', reloadKey);
@@ -100,9 +99,7 @@ export function Sites() {
                 <button className={`${MENU_ITEM} sm:hidden`} onClick={() => (close(), setConnecting(true))}>
                   ✦ Connect AI
                 </button>
-                <button className={MENU_ITEM} onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
-                  {dark ? '☀️ Light mode' : '🌙 Dark mode'}
-                </button>
+                <ThemeSegmented />
                 <div className="my-1 border-t border-zinc-100" />
                 <button className={MENU_ITEM} onClick={logout}>
                   ↪ Log out
