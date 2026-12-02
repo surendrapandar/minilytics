@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, type Site } from '../lib/api';
 import { currentEndpoint, disablePush, enablePush, pushSupport, type PushDevice, type PushEvent } from '../lib/push';
 import { Favicon } from './Icons';
-import { Modal } from './Modal';
 
 const EVENTS: { key: PushEvent; label: string }[] = [
   { key: 'payment', label: 'New payments' },
@@ -11,18 +10,10 @@ const EVENTS: { key: PushEvent; label: string }[] = [
 ];
 
 /**
- * Push notifications are per device and cover all of the owner's sites, so they live here (opened from
- * the websites page), not in a site's settings.
+ * Push notifications are per device and cover all of the owner's sites, so they live on the account page,
+ * not in a site's settings.
  */
-export function NotificationsModal({ open, onClose, sites }: { open: boolean; onClose: () => void; sites: Site[] }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Notifications" width="max-w-lg">
-      <Notifications sites={sites} />
-    </Modal>
-  );
-}
-
-function Notifications({ sites }: { sites: Site[] }) {
+export function Notifications({ sites }: { sites: Site[] }) {
   const support = pushSupport();
   const [devices, setDevices] = useState<PushDevice[] | null>(null);
   const [endpoint, setEndpoint] = useState<string | null>(null);

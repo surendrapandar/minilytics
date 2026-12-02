@@ -7,12 +7,11 @@ import { Favicon } from '../components/Icons';
 import { Logo } from '../components/Logo';
 import { Modal } from '../components/Modal';
 import { RefreshButton } from '../components/RefreshButton';
-import { NotificationsModal } from '../components/NotificationsModal';
 import { Dropdown } from '../components/Toolbar';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
 import { Area, Bar, ComposedChart, ResponsiveContainer, YAxis } from 'recharts';
 import { currencyDecimals } from '../../shared/currency';
-import { api, type Site, type SiteSpark } from '../lib/api';
+import { api, greetName, type Site, type SiteSpark } from '../lib/api';
 import { fmtMoney, fmtNumber } from '../lib/format';
 import { useChartAnim, useCountUp } from '../lib/motion';
 import { usePref } from '../lib/prefs';
@@ -32,7 +31,6 @@ export function Sites() {
   const { me } = useMe();
   const [adding, setAdding] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [notifying, setNotifying] = useState(false);
   const dark = useTheme() === 'dark';
   const [period, setPeriod] = usePref('ml_sites_period', '30d');
   const [reloadKey, setReloadKey] = useState(0);
@@ -99,8 +97,11 @@ export function Sites() {
                     <div className="my-1 border-t border-zinc-100" />
                   </>
                 )}
-                <button className={MENU_ITEM} onClick={() => (close(), setNotifying(true))}>
-                  <Glyph name="bell" size={15} className="text-zinc-400" /> Notifications
+                {!me.hosted && greetName(me.user) && (
+                  <div className="truncate px-2.5 pb-1 pt-1.5 text-xs font-medium text-zinc-900">{greetName(me.user)}</div>
+                )}
+                <button className={MENU_ITEM} onClick={() => (close(), navigate('/account'))}>
+                  <Glyph name="user" size={15} className="text-zinc-400" /> Account & notifications
                 </button>
                 <button className={`${MENU_ITEM} sm:hidden`} onClick={() => (close(), setConnecting(true))}>
                   <Glyph name="sparkles" size={15} className="text-zinc-400" /> Connect AI
@@ -166,7 +167,6 @@ export function Sites() {
       </div>
       <AddSite open={adding} onClose={() => setAdding(false)} />
       <ConnectAI open={connecting} onClose={() => setConnecting(false)} />
-      <NotificationsModal open={notifying} onClose={() => setNotifying(false)} sites={sites ?? []} />
     </div>
   );
 }

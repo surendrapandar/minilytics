@@ -21,6 +21,7 @@ import { parseDay } from './lib/time';
 
 import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 import { flushPushAfter, pushRoutes } from './push';
+import { cleanName, displayName, NAME_MAX, setDisplayName } from './profile';
 
 const app = new Hono<AppEnv>();
 const MAX_FAILURES = 10;
@@ -132,7 +133,18 @@ app.post('/api/auth/logout', (c) => {
 app.get('/api/auth/me', async (c) => {
   const user = await currentUser(c);
   if (user) c.executionCtx.waitUntil(rememberOwnerDevice(c, user).catch(() => {}));
-  return c.json({ loggedIn: !!user, hosted: isHosted(c.env), user });
+  // The name chosen on the account page, kept apart from the Google name; read here only, not on every request.
+  const named = user && { ...user, displayName: await displayName(c.env.DB, user.id) };
+  return c.json({ loggedIn: !!user, hosted: isHosted(c.env), user: named });
+});
+
+// The account page: the name the dashboard addresses the owner by. null or "" clears it.
+app.put('/api/account/profile', requireUser, async (c) => {
+  const body = await c.req.json<{ name?: unknown }>().catch(() => null);
+  const name = cleanName(body?.name);
+  if (name === undefined) return c.json({ error: `Give a name of at most ${NAME_MAX} characters` }, 400);
+  await setDisplayName(c.env.DB, c.get('user').id, name);
+  return c.json({ name });
 });
 
 // ---------- billing (hosted mode)
@@ -447,7 +459,7 @@ app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // Static files are served before the Worker runs. What reaches here is a client-side route, or a page that doesn't exist.
 const PUBLIC_PAGES = /^\/(terms|privacy|refund)\/?$/;
-const APP_PAGES = /^\/(billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
+const APP_PAGES = /^\/(account\/?|billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
 
 app.all('*', async (c) => {
   const path = new URL(c.req.url).pathname;

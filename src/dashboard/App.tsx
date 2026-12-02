@@ -6,6 +6,7 @@ import { Landing } from './pages/Landing';
 import { Legal } from './pages/Legal';
 import { Login } from './pages/Login';
 import { Settings } from './pages/Settings';
+import { Account } from './pages/Account';
 import { useTheme } from './lib/theme';
 import { Sites } from './pages/Sites';
 
@@ -36,7 +37,7 @@ const LEGAL_META = {
   refund: { title: 'Refund Policy | Minilytics', description: 'How refunds work for Minilytics, including the 14-day money-back guarantee.' },
 };
 const LEGAL = /^\/(terms|privacy|refund)\/?$/;
-const APP_PAGE = /^\/(billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
+const APP_PAGE = /^\/(account\/?|billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
 
 function setTag(selector: string, create: () => HTMLElement, attr: string, value: string) {
   let el = document.head.querySelector<HTMLElement>(selector);
@@ -141,6 +142,8 @@ export function App() {
     page = <Billing />;
   } else if (path.startsWith('/billing')) {
     page = <Billing />;
+  } else if (/^\/account\/?$/.test(path)) {
+    page = <Account />;
   } else {
     const settings = /^\/site\/([\w-]+)\/settings\/?$/.exec(path);
     const site = /^\/site\/([\w-]+)\/?$/.exec(path);
