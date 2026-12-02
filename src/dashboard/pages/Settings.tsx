@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Glyph } from '../components/Glyph';
 import { BackButton } from '../components/BackButton';
 import { Code, CopyButton, CopyField } from '../components/Copy';
 import { navigate } from '../App';
@@ -568,7 +569,7 @@ function AiSetup({ site, origin }: { site: Site; origin: string }) {
     <section className="card border-violet-200 bg-gradient-to-br from-violet-50 to-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">✨ Set up with AI</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Glyph name="sparkles" size={18} className="text-violet-500" /> Set up with AI</h2>
           <p className="mt-1 text-sm text-stone-600">Paste into Claude Code or Cursor in your project. It does steps 1–3 and bot analytics for you.</p>
         </div>
         <CopyButton text={prompt} label="Copy AI prompt" className="btn-dark shrink-0" />

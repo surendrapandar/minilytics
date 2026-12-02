@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Glyph } from '../components/Glyph';
 import { navigate, useMe } from '../App';
 import { ConnectAI } from '../components/ConnectAI';
 import { Favicon } from '../components/Icons';
@@ -62,10 +63,10 @@ export function Sites() {
         <Logo />
         <div className="flex items-center gap-2">
           <button className="btn max-sm:hidden" onClick={() => setConnecting(true)} title="Ask Claude, ChatGPT or Cursor about your analytics">
-            ✦ Connect AI
+            <Glyph name="sparkles" size={15} /> Connect AI
           </button>
           <button className="btn-dark" onClick={() => setAdding(true)}>
-            + Add<span className="max-sm:hidden"> website</span>
+            <Glyph name="plus" size={15} /> Add<span className="max-sm:hidden"> website</span>
           </button>
           {/* Everything else in one menu, so the header stays one row on a phone. */}
           <Dropdown
@@ -97,17 +98,17 @@ export function Sites() {
                   </>
                 )}
                 <button className={MENU_ITEM} onClick={() => (close(), setNotifying(true))}>
-                  🔔 Notifications
+                  <Glyph name="bell" size={15} className="text-zinc-400" /> Notifications
                 </button>
                 <button className={`${MENU_ITEM} sm:hidden`} onClick={() => (close(), setConnecting(true))}>
-                  ✦ Connect AI
+                  <Glyph name="sparkles" size={15} className="text-zinc-400" /> Connect AI
                 </button>
                 <button className={MENU_ITEM} onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
-                  {dark ? '☀️ Light mode' : '🌙 Dark mode'}
+                  <Glyph name={dark ? 'sun' : 'moon'} size={15} className="text-zinc-400" /> {dark ? 'Light mode' : 'Dark mode'}
                 </button>
                 <div className="my-1 border-t border-zinc-100" />
                 <button className={MENU_ITEM} onClick={logout}>
-                  ↪ Log out
+                  <Glyph name="logOut" size={15} className="text-zinc-400" /> Log out
                 </button>
               </>
             )}

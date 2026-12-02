@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Glyph } from './Glyph';
 import { RefreshButton } from './RefreshButton';
 import { navigate } from '../App';
 import type { Overview, Query, Site } from '../lib/api';
@@ -150,10 +151,10 @@ export function Toolbar({
             ))}
             <div className="my-1 border-t border-zinc-100" />
             <button className={itemCls(false)} onClick={() => navigate(`/site/${site.id}/settings`)}>
-              ⚙️ Site settings & install
+              <Glyph name="sliders" size={15} className="text-zinc-400" /> Site settings & install
             </button>
             <button className={itemCls(false)} onClick={() => navigate('/')}>
-              ＋ All websites
+              <Glyph name="grid" size={15} className="text-zinc-400" /> All websites
             </button>
           </>
         )}

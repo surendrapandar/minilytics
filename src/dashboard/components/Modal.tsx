@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { Glyph } from './Glyph';
 
 export function Modal({
   open,
@@ -43,9 +44,7 @@ export function Modal({
               aria-label="Close"
               title="Close (Esc)"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
+              <Glyph name="x" />
             </button>
           </div>
         )}

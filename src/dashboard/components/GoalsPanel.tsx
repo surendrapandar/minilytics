@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Glyph } from './Glyph';
 import { usePref } from '../lib/prefs';
 import { api, qs, type BreakdownRow } from '../lib/api';
 import { displayName } from '../../shared/names';
@@ -59,7 +60,7 @@ function Goals({ totalVisitors }: { totalVisitors: number }) {
       <tbody>
         {data.map((g) => (
           <tr key={g.label} className="cursor-pointer border-t border-stone-100 hover:bg-stone-50" onClick={() => addFilter('goal', g.label ?? '')} title="Filter by visitors who completed this goal">
-            <td className="px-3 py-2.5 font-medium">🎯 {g.label}</td>
+            <td className="px-3 py-2.5 font-medium"><span className="flex items-center gap-2"><Glyph name="target" size={15} className="text-zinc-400" />{g.label}</span></td>
             <td className="py-2.5 text-right">{fmtNumber(g.visitors)}</td>
             <td className="py-2.5 text-right">{fmtNumber(g.pageviews ?? 0)}</td>
             <td className="py-2.5 text-right">{totalVisitors ? fmtPct(g.visitors / totalVisitors, 1) : '—'}</td>
@@ -140,8 +141,7 @@ function Funnels() {
                 <div className="w-full rounded-xl bg-visitors/70 transition-all" style={{ height: `${Math.max(pct * 100, 2)}%` }} />
               </div>
               <div className="mt-2 truncate text-sm font-medium" title={s.value}>
-                {i + 1}. {s.type === 'goal' ? '🎯 ' : ''}
-                {s.value}
+                <span className="text-zinc-400">{i + 1}.</span> {s.type === 'goal' && <Glyph name="target" size={13} className="-mt-0.5 inline text-zinc-400" />} {s.value}
               </div>
               <div className="text-sm text-stone-600">
                 {fmtNumber(s.visitors)} visitors · {fmtPct(pct)}
@@ -188,8 +188,8 @@ function FunnelForm({ onDone, canCancel }: { onDone: (id?: string) => void; canC
             <option value="goal">Goal</option>
           </select>
           <input className="input" value={s.value} onChange={(e) => set(i, { value: e.target.value })} placeholder={s.type === 'page' ? '/pricing' : 'signup'} />
-          <button type="button" className="btn px-3" onClick={() => setSteps((x) => x.filter((_, j) => j !== i))} disabled={steps.length <= 2}>
-            ✕
+          <button type="button" className="btn w-9 shrink-0 px-0" onClick={() => setSteps((x) => x.filter((_, j) => j !== i))} disabled={steps.length <= 2} aria-label="Remove step">
+            <Glyph name="x" size={15} />
           </button>
         </div>
       ))}

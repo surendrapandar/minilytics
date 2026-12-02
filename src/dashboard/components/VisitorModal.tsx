@@ -1,4 +1,5 @@
 import { displayName } from '../../shared/names';
+import { Glyph } from './Glyph';
 import { useDash } from '../lib/context';
 import { countryName, fmtAgo, fmtDateTime, fmtDuration, fmtPaidIn } from '../lib/format';
 import { useApi } from '../lib/useApi';
@@ -91,13 +92,14 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
                         <span className="w-14 shrink-0 text-xs leading-5 text-stone-400">
                           {new Intl.DateTimeFormat('en', { timeZone: site.timezone, hour: 'numeric', minute: '2-digit' }).format(e.ts)}
                         </span>
-                        {e.type === 'pageview' && <span className="text-stone-700">📄 {e.path}</span>}
+                        {e.type === 'pageview' && <span className="flex items-start gap-1.5 text-stone-700"><Glyph name="file" size={14} className="mt-[3px] text-zinc-400" />{e.path}</span>}
                         {e.type === 'goal' && (
-                          <span className="font-medium text-violet-700">
-                            🎯 {e.name} <span className="font-normal text-stone-400">on {e.path}</span>
+                          <span className="flex items-start gap-1.5 font-medium text-zinc-900">
+                            <Glyph name="target" size={14} className="mt-[3px] text-zinc-400" />
+                            <span>{e.name} <span className="font-normal text-stone-400">on {e.path}</span></span>
                           </span>
                         )}
-                        {e.type === 'outbound' && <span className="text-stone-600">↗ Left to {e.name?.replace(/^https?:\/\//, '')}</span>}
+                        {e.type === 'outbound' && <span className="flex items-start gap-1.5 text-stone-600"><Glyph name="arrowUpRight" size={14} className="mt-[3px] text-zinc-400" />Left to {e.name?.replace(/^https?:\/\//, '')}</span>}
                       </li>
                     ))}
                     {pays.map((x) => (
@@ -105,7 +107,7 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
                         <span className="w-14 shrink-0 text-xs leading-5 text-stone-400">
                           {new Intl.DateTimeFormat('en', { timeZone: site.timezone, hour: 'numeric', minute: '2-digit' }).format(x.ts)}
                         </span>
-                        <span className="font-semibold text-revenue">💰 {x.kind === 'refund' ? 'Refund' : 'Paid'} {money(x.amount)}
+                        <span className="flex flex-wrap items-start gap-x-1.5 font-semibold text-revenue"><Glyph name={x.kind === 'refund' ? 'undo' : 'coin'} size={14} className="mt-[3px]" />{x.kind === 'refund' ? 'Refund' : 'Paid'} {money(x.amount)}
                           {fmtPaidIn(x) && <span className="font-normal text-stone-500"> ({fmtPaidIn(x)})</span>}
                         </span>
                       </li>

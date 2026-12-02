@@ -5,6 +5,7 @@ import { useDash } from '../lib/context';
 import { countryName, fmtNumber, fmtPct } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { BrowserIcon, ChannelIcon, DeviceIcon, Favicon, Flag, OSIcon, SourceIcon } from './Icons';
+import { Glyph } from './Glyph';
 import { Modal } from './Modal';
 
 // On a phone, focusing the search would pull up the keyboard over the list the modal just opened.
@@ -175,7 +176,7 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
           title="Sort by visitors or revenue"
         >
           <span>{sort === 'visitors' ? 'Visitors' : 'Revenue'}</span>
-          <span className="text-zinc-400">↕</span>
+          <Glyph name="arrowUpDown" size={13} className="text-zinc-400" />
         </button>
       </div>
       <div className={`flex-1 ${loading && !data ? 'animate-pulse' : ''}`}>
