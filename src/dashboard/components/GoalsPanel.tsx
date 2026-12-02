@@ -15,8 +15,8 @@ export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
   const [tab, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
   const [search, setSearch] = useState('');
   return (
-    <div className="card p-4 border border-zinc-200/80 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+    <div className="card p-5 shadow-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         <div className="tabs">
           {(['goal', 'funnel', 'user', 'journey'] as const).map((t) => (
             <button key={t} className={`tab capitalize ${tab === t ? 'tab-active' : ''}`} onClick={() => setTab(t)}>
@@ -311,7 +311,7 @@ function Journey({ search }: { search: string }) {
           )}
         </div>
       )}
-      <table className="w-full min-w-[760px] text-[15px]">
+      <table className="w-full min-w-[760px] text-[0.9375rem]">
         <thead>
           <tr className="text-left text-sm text-stone-500">
             <th className="px-3 pb-3 font-medium">Visitor</th>
@@ -342,7 +342,7 @@ function Journey({ search }: { search: string }) {
                     os={r.os}
                     browser={r.browser}
                     badge={
-                      <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">
+                      <span className="rounded-full bg-revenueSoft/60 px-2 py-0.5 text-[0.6875rem] font-medium text-revenue">
                         {r.renewal ? 'Returning' : 'Customer'}
                       </span>
                     }
@@ -398,7 +398,7 @@ function Users({ search }: { search: string }) {
   if (!data.length) return <div className="p-8 text-center text-sm text-stone-500">No visitors in this period.</div>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] text-[15px]">
+      <table className="w-full min-w-[760px] text-[0.9375rem]">
         <thead>
           <tr className="text-left text-sm text-stone-500">
             <th className="px-3 pb-3 font-medium">Visitor</th>
@@ -426,7 +426,7 @@ function Users({ search }: { search: string }) {
                     device={r.device}
                     os={r.os}
                     browser={r.browser}
-                    badge={r.spent > 0 ? <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">Customer</span> : null}
+                    badge={r.spent > 0 ? <span className="rounded-full bg-revenueSoft/60 px-2 py-0.5 text-[0.6875rem] font-medium text-revenue">Customer</span> : null}
                   />
                 </td>
                 <td className="py-3">

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useChartAnim } from '../lib/motion';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useChartAnim } from '../lib/motion';
 import { qs } from '../lib/api';
 import { navigate } from '../App';
 import { CrawlerIcon } from './Icons';
@@ -129,7 +129,7 @@ export function BotAnalytics() {
   const filteredOptions = menu === 'pages' ? menuOptions.filter(o => matchesPageSearch(o.name, search)) : menuOptions;
 
   // Nothing reported for this period: one quiet line instead of a screen of empty boxes.
-  if (all && all.total.requests === 0) return <section className="card mt-6 flex flex-wrap items-center justify-between gap-3 px-5 py-4" aria-label="Crawler traffic">
+  if (all && all.total.requests === 0) return <section className="card mt-6 flex flex-wrap items-center justify-between gap-3 px-5 py-4 shadow-none" aria-label="Crawler traffic">
     <div className="min-w-0">
       <h3 className="text-sm font-medium text-zinc-900">No crawler traffic reported</h3>
       <p className="mt-0.5 text-xs text-zinc-500">AI and search crawlers don’t run JavaScript: your website’s server has to report them.</p>
@@ -137,7 +137,7 @@ export function BotAnalytics() {
     <button className="btn shrink-0" onClick={() => navigate(`/site/${site.id}/settings`)}>Set up bot analytics →</button>
   </section>;
 
-  return <section className="card relative mt-6" aria-label="Crawler traffic">
+  return <section className="card relative mt-6 shadow-none" aria-label="Crawler traffic">
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
       <div role="group" aria-label="Crawler category" className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-stone-100/70 p-1">
         {GROUPS.filter(g => g.key !== 'other' || (options?.counts.other ?? 0) > 0).map(g => <button key={g.key}

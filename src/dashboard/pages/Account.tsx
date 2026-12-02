@@ -88,7 +88,7 @@ export function Account() {
         </nav>
 
         <div className="min-w-0 space-y-6">
-          <Section id="profile" title="Profile" desc="How the dashboard addresses you. The same on every device.">
+          <Section id="profile" title="Profile" desc="How the dashboard greets you. The same on every device.">
             <form className="flex items-center gap-4" onSubmit={saveName}>
               {me.hosted && me.user?.avatar ? (
                 <img src={me.user.avatar} alt="" className="h-14 w-14 shrink-0 rounded-full" referrerPolicy="no-referrer" />
@@ -111,7 +111,7 @@ export function Account() {
             </form>
             <p className="mt-3 text-xs text-zinc-500" aria-live="polite">
               {status && <span className={`mr-1 font-medium ${status.error ? 'text-red-700' : 'text-revenue'}`}>{status.text}.</span>}
-              Shown in the account menu, exactly as typed.{me.user?.name && <> Leave it empty to use your Google first name.</>}
+              Shown as “{greetingPreview(name, greetName({ ...me.user!, displayName: null }))}” on the websites page and in the account menu. Shown exactly as typed; leave it empty for {me.user?.name ? 'your Google first name' : 'a plain hello'}.
               {me.hosted && me.user?.email && <> Signed in as {me.user.email}.</>}
             </p>
           </Section>
@@ -150,7 +150,7 @@ export function Account() {
             </Row>
           </Section>
 
-          <div className="flex items-center justify-between rounded-xl border border-zinc-200 px-5 py-4">
+          <div className="flex items-center justify-between rounded-[20px] border border-zinc-200 px-5 py-4">
             <div>
               <div className="text-sm font-medium text-zinc-900">Log out</div>
               <div className="text-xs text-zinc-500">On this browser.</div>
@@ -167,9 +167,14 @@ export function Account() {
   );
 }
 
+function greetingPreview(name: string, fallback: string) {
+  const shown = name.trim().replace(/\s+/g, ' ') || fallback;
+  return shown ? `Good morning, ${shown}` : 'Good morning';
+}
+
 function Section({ id, title, desc, badge, children }: { id: string; title: string; desc: string; badge?: string; children: ReactNode }) {
   return (
-    <section id={id} className="card scroll-mt-8 p-5 sm:p-6">
+    <section id={id} className="card scroll-mt-8 p-5 shadow-none sm:p-6">
       <div className="mb-5 flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-zinc-900">{title}</h2>

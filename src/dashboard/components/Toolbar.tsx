@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Glyph } from './Glyph';
 import { RefreshButton } from './RefreshButton';
+import { Glyph } from './Glyph';
 import { navigate } from '../App';
 import type { Overview, Query, Site } from '../lib/api';
 import { ThemeToggle } from './ThemeToggle';
@@ -55,7 +55,7 @@ export function Dropdown({ button, children, align = 'left', className = '' }: {
         {button}
       </div>
       {open && (
-        <div className={`card absolute top-full z-40 mt-2 min-w-[200px] overflow-hidden p-1 ${align === 'right' ? 'right-0' : 'left-0'}`}>
+        <div className={`card absolute top-full z-40 mt-2 min-w-[200px] overflow-hidden rounded-xl p-1 ${align === 'right' ? 'right-0' : 'left-0'}`}>
           {children(() => setOpen(false))}
         </div>
       )}

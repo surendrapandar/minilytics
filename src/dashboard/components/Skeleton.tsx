@@ -10,9 +10,9 @@ export function Skel({ className = '', style }: { className?: string; style?: CS
 /** The KPI tiles: label, value, change. */
 export function KpiSkeleton({ className = '' }: { className?: string }) {
   return (
-    <div className={`p-4 ${className}`}>
+    <div className={`px-4 py-4 sm:px-5 sm:py-5 ${className}`}>
       <Skel className="h-3 w-16" />
-      <Skel className="mt-2.5 h-7 w-24" />
+      <Skel className="mt-3 h-6 w-24 sm:h-7" />
       <Skel className="mt-3 h-3 w-10" />
     </div>
   );
@@ -38,9 +38,9 @@ export function ChartSkeleton() {
 /** Breakdown rows: a label and a value, bars getting shorter like a real ranking. */
 export function RowsSkeleton({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="space-y-1" role="status" aria-label="Loading">
+    <div className="space-y-1.5" role="status" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-9 items-center gap-3 rounded-lg px-3">
+        <div key={i} className="flex h-10 items-center gap-3 rounded-xl px-3">
           <Skel className="h-4 w-4 shrink-0 rounded" />
           <Skel className="h-3" style={{ width: `${Math.max(22, 62 - i * 8)}%` }} />
           <Skel className="ml-auto h-3 w-10" />
@@ -53,7 +53,7 @@ export function RowsSkeleton({ rows = 6 }: { rows?: number }) {
 /** The sparkline area of a website card. */
 export function SparkSkeleton() {
   return (
-    <div className="mt-4 flex h-20 items-end gap-1">
+    <div className="mt-3 flex h-20 items-end gap-1">
       {BARS.map((h, i) => (
         <Skel key={i} className="flex-1 rounded-sm opacity-70" style={{ height: `${h * 0.9}%` }} />
       ))}
@@ -64,7 +64,7 @@ export function SparkSkeleton() {
 /** A whole website card, for before the list of sites has loaded. */
 export function SiteCardSkeleton() {
   return (
-    <div className="card p-5" role="status" aria-label="Loading website">
+    <div className="card p-4 shadow-none" role="status" aria-label="Loading website">
       <div className="flex items-center gap-3">
         <Skel className="h-5 w-5 rounded-full" />
         <Skel className="h-4 w-28" />
@@ -84,20 +84,20 @@ export function DashboardSkeleton() {
           <Skel key={i} className="h-9 rounded-lg" style={{ width: w }} />
         ))}
       </div>
-      <div className="card mt-5 overflow-hidden">
+      <div className="card mt-6 overflow-hidden shadow-none">
         <div className="grid grid-cols-2 border-b border-zinc-100 sm:grid-cols-4 lg:grid-cols-7">
           {Array.from({ length: 7 }, (_, i) => (
-            <KpiSkeleton key={i} />
+            <KpiSkeleton key={i} className={i === 6 ? 'col-span-2 lg:col-span-1' : ''} />
           ))}
         </div>
-        <div className="h-[360px] pt-8">
+        <div className="h-[23.75rem] pt-8">
           <ChartSkeleton />
         </div>
       </div>
-      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         {Array.from({ length: 2 }, (_, i) => (
-          <div key={i} className="card p-4">
-            <div className="flex items-center justify-between pb-3">
+          <div key={i} className="card p-4 shadow-none sm:p-5">
+            <div className="flex items-center justify-between pb-4">
               <Skel className="h-8 w-56 rounded-xl" />
               <Skel className="h-3 w-14" />
             </div>

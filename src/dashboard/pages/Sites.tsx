@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { RefreshButton } from '../components/RefreshButton';
 import { Skel, SiteCardSkeleton, SparkSkeleton } from '../components/Skeleton';
-import { Glyph } from '../components/Glyph';
 import { navigate, useMe } from '../App';
 import { ConnectAI } from '../components/ConnectAI';
 import { Favicon } from '../components/Icons';
+import { Glyph } from '../components/Glyph';
 import { Logo } from '../components/Logo';
 import { Modal } from '../components/Modal';
-import { RefreshButton } from '../components/RefreshButton';
 import { Dropdown } from '../components/Toolbar';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
 import { Area, Bar, ComposedChart, ResponsiveContainer, YAxis } from 'recharts';
@@ -19,13 +19,19 @@ import { setTheme, useTheme } from '../lib/theme';
 import { useApi } from '../lib/useApi';
 
 const PERIODS = [
-  { value: '24h', label: '24h' },
-  { value: '7d', label: '7d' },
-  { value: '30d', label: '30d' },
-  { value: '90d', label: '90d' },
+  { value: '24h', label: 'last 24 hours' },
+  { value: '7d', label: 'last 7 days' },
+  { value: '30d', label: 'last 30 days' },
+  { value: '90d', label: 'last 90 days' },
 ];
 const AUTO_REFRESH_MS = 60_000;
-const MENU_ITEM = 'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-zinc-700 transition-colors hover:bg-zinc-100';
+const MENU_ITEM = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[0.8125rem] text-zinc-700 transition-colors hover:bg-zinc-100';
+
+/** Good morning / afternoon / evening, by the browser's clock. */
+function greeting() {
+  const h = new Date().getHours();
+  return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 18 ? 'Good afternoon' : 'Good evening';
+}
 
 export function Sites() {
   const { me } = useMe();
@@ -55,82 +61,118 @@ export function Sites() {
   }
 
   const bySite = new Map(sparks?.map((s) => [s.id, s]));
+  // The name set on the account page (or the Google first name); without one, the greeting just says hello.
+  const name = greetName(me.user);
   const toMain = useMainCurrency(sites, sparks);
+  const totalVisitors = sparks?.reduce((n, s) => n + s.visitors, 0) ?? 0;
+  const allRevenue = sparks && sites ? sparks.map((s) => ({ currency: sites.find((x) => x.id === s.id)?.currency ?? 'USD', amount: s.revenue })) : undefined;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-12">
       <div className="flex items-center justify-between">
         <Logo />
-        <div className="flex items-center gap-2">
-          <button className="btn max-sm:hidden" onClick={() => setConnecting(true)} title="Ask Claude, ChatGPT or Cursor about your analytics">
-            <Glyph name="sparkles" size={15} /> Connect AI
-          </button>
-          <button className="btn-dark" onClick={() => setAdding(true)}>
-            <Glyph name="plus" size={15} /> Add<span className="max-sm:hidden"> website</span>
-          </button>
-          {/* Everything else in one menu, so the header stays one row on a phone. */}
-          <Dropdown
-            align="right"
-            className="self-stretch"
-            button={
-              <button className="btn h-full w-9 px-0 text-zinc-600" aria-label="Menu" title="Menu">
-                {me.hosted && me.user?.avatar ? (
-                  <img src={me.user.avatar} alt="" className="h-6 w-6 rounded-full" referrerPolicy="no-referrer" />
-                ) : (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                    <path d="M4 7h16M4 12h16M4 17h16" />
-                  </svg>
-                )}
+        {/* One account menu holds every action, so the header stays one row; adding a website is also the last tile of the grid. */}
+        <Dropdown
+          align="right"
+          button={
+            <button className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100" aria-label="Account menu" title="Account">
+              {me.hosted && me.user?.avatar ? (
+                <img src={me.user.avatar} alt="" className="h-7 w-7 rounded-full" referrerPolicy="no-referrer" />
+              ) : (
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-200 text-xs font-semibold text-zinc-700" aria-hidden>
+                  {name ? name.charAt(0).toUpperCase() : <Glyph name="user" size={14} />}
+                </span>
+              )}
+              <span className="max-w-[140px] truncate font-medium max-sm:hidden">{name || 'Account'}</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-zinc-400" aria-hidden>
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+          }
+        >
+          {(close) => (
+            <div className="min-w-[220px]">
+              {me.hosted && me.user && (
+                <>
+                  <button className={MENU_ITEM} onClick={() => (close(), navigate('/billing'))}>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium text-zinc-900">{me.user.email}</span>
+                      <span className="block text-zinc-500">Plan & billing</span>
+                    </span>
+                  </button>
+                  <div className="my-1 border-t border-zinc-100" />
+                </>
+              )}
+              <button className={MENU_ITEM} onClick={() => (close(), navigate('/account'))}>
+                <Glyph name="sliders" size={15} className="text-zinc-400" /> Account settings
               </button>
-            }
-          >
-            {(close) => (
-              <>
-                {me.hosted && me.user && (
-                  <>
-                    <button className={MENU_ITEM} onClick={() => (close(), navigate('/billing'))}>
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium text-zinc-900">{me.user.email}</span>
-                        <span className="block text-zinc-500">Plan & billing</span>
-                      </span>
-                    </button>
-                    <div className="my-1 border-t border-zinc-100" />
-                  </>
-                )}
-                {!me.hosted && greetName(me.user) && (
-                  <div className="truncate px-2.5 pb-1 pt-1.5 text-xs font-medium text-zinc-900">{greetName(me.user)}</div>
-                )}
-                <button className={MENU_ITEM} onClick={() => (close(), navigate('/account'))}>
-                  <Glyph name="user" size={15} className="text-zinc-400" /> Account & notifications
-                </button>
-                <button className={`${MENU_ITEM} sm:hidden`} onClick={() => (close(), setConnecting(true))}>
-                  <Glyph name="sparkles" size={15} className="text-zinc-400" /> Connect AI
-                </button>
-                <button className={MENU_ITEM} onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
-                  <Glyph name={dark ? 'sun' : 'moon'} size={15} className="text-zinc-400" /> {dark ? 'Light mode' : 'Dark mode'}
-                </button>
-                <div className="my-1 border-t border-zinc-100" />
-                <button className={MENU_ITEM} onClick={logout}>
-                  <Glyph name="logOut" size={15} className="text-zinc-400" /> Log out
-                </button>
-              </>
-            )}
-          </Dropdown>
-        </div>
+              <div className="my-1 border-t border-zinc-100" />
+              <button className={MENU_ITEM} onClick={() => (close(), setAdding(true))}>
+                <Glyph name="plus" size={15} className="text-zinc-400" /> Add a website
+              </button>
+              <button className={MENU_ITEM} onClick={() => (close(), setConnecting(true))} title="Ask Claude, ChatGPT or Cursor about your analytics">
+                <Glyph name="sparkles" size={15} className="text-zinc-400" /> Connect AI
+              </button>
+              <button className={MENU_ITEM} onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
+                <Glyph name={dark ? 'sun' : 'moon'} size={15} className="text-zinc-400" /> {dark ? 'Light mode' : 'Dark mode'}
+              </button>
+              <div className="my-1 border-t border-zinc-100" />
+              <button className={MENU_ITEM} onClick={logout}>
+                <Glyph name="logOut" size={15} className="text-zinc-400" /> Log out
+              </button>
+            </div>
+          )}
+        </Dropdown>
       </div>
 
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Your websites</h1>
-        <div className="flex items-center gap-2">
-          <div className="tabs">
-            {PERIODS.map((p) => (
-              <button key={p.value} className={`tab ${period === p.value ? 'tab-active' : ''}`} onClick={() => setPeriod(p.value)}>
-                {p.label}
-              </button>
-            ))}
+      {/* The refresh button stays beside the sentence, at the top on a phone (where the sentence wraps), at the bottom otherwise. */}
+      <div className="mt-8 flex items-start justify-between gap-3 sm:mt-12 sm:items-end">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
+            {greeting()}
+            {name && `, ${name}`}
+          </h1>
+          {/* The period is picked inside the sentence. */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-1 text-[0.9375rem] text-zinc-500">
+            <span>
+              <b className="font-semibold tabular-nums text-zinc-900">{sparks ? <CountUp value={totalVisitors} fmt={fmtNumber} /> : <Skel className="inline-block h-3.5 w-12 align-middle" />}</b>{' '}
+              {totalVisitors === 1 ? 'visitor' : 'visitors'} and{' '}
+              <b className="font-semibold tabular-nums text-zinc-900">
+                <Revenue parts={allRevenue} toMain={toMain} />
+              </b>{' '}
+              in revenue
+            </span>
+            {/* "over the" stays on the same line as the period it introduces. */}
+            <span className="flex items-center gap-x-1 whitespace-nowrap">
+            over the
+            <Dropdown
+              button={
+                <button className="flex items-center gap-0.5 border-b border-dashed border-zinc-400 font-medium text-zinc-900 transition-colors hover:border-zinc-900">
+                  {PERIODS.find((p) => p.value === period)?.label ?? period}
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-zinc-400" aria-hidden>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              }
+            >
+              {(close) =>
+                PERIODS.map((p) => (
+                  <button key={p.value} className={`${MENU_ITEM} ${period === p.value ? 'font-semibold text-zinc-900' : ''}`} onClick={() => (close(), setPeriod(p.value))}>
+                    {p.label.replace(/^last/, 'Last')}
+                    {period === p.value && <Glyph name="check" size={14} className="ml-auto text-zinc-500" />}
+                  </button>
+                ))
+              }
+            </Dropdown>
+            </span>
           </div>
-          <RefreshButton className="btn h-9 w-9 px-0 text-zinc-600" onClick={() => setReloadKey((k) => k + 1)} loading={loading} title="Refresh (also every minute)" />
         </div>
+        <RefreshButton
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 shrink-0"
+          onClick={() => setReloadKey((k) => k + 1)}
+          loading={loading}
+          title="Refresh (also every minute)"
+        />
       </div>
 
       {loadError && (
@@ -139,30 +181,44 @@ export function Sites() {
         </p>
       )}
 
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} />}
+      {/* Cards rise in one after the other; the numbers dim while a new period loads. */}
+      <div className={`mt-8 grid grid-cols-1 gap-6 transition-opacity duration-300 sm:grid-cols-2 lg:grid-cols-3 ${loadingSparks && sparks ? 'opacity-50' : ''}`}>
         {!sites && !loadError && Array.from({ length: 3 }, (_, i) => <SiteCardSkeleton key={i} />)}
+        {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} />}
         {sites?.map((s, i) => {
           const spark = bySite.get(s.id);
           return (
             <button
               key={s.id}
               onClick={() => navigate(`/site/${s.id}`)}
-              // Cards rise into place one after the other.
+              className="ml-rise group card p-4 text-left shadow-none transition duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-lg"
               style={{ animationDelay: `${(i + (sites.length > 1 ? 1 : 0)) * 60}ms` }}
-              className="ml-rise card p-5 text-left border border-zinc-200/80 shadow-sm transition hover:border-zinc-300 hover:shadow-md">
+            >
               <div className="flex items-center gap-3">
-                <Favicon domain={s.domain} size={22} />
-                <div className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-900">{s.name}</div>
+                <Favicon domain={s.domain} size={20} />
+                <div className="min-w-0 flex-1 truncate text-base font-semibold text-zinc-900">{s.name}</div>
                 {!!spark?.online && <Online n={spark.online} />}
+                {/* Slides in on hover: the card opens the site's dashboard. */}
+                <span className="-ml-3 flex w-0 shrink-0 justify-end overflow-hidden text-zinc-400 opacity-0 transition-all duration-200 group-hover:ml-0 group-hover:w-4 group-hover:opacity-100" aria-hidden>
+                  <Glyph name="arrowRight" size={16} className="shrink-0" />
+                </span>
               </div>
               <Sparkline series={spark?.series} />
               <Totals visitors={spark?.visitors} revenue={spark ? [{ currency: s.currency, amount: spark.revenue }] : undefined} toMain={toMain} />
             </button>
           );
         })}
-        {sites && !sites.length && (
-          <div className="card col-span-full p-10 text-center text-zinc-400">No websites yet. Add your first one to get a tracking snippet.</div>
+        {sites && (
+          <button
+            onClick={() => setAdding(true)}
+            className="ml-rise flex min-h-[11rem] flex-col items-center justify-center gap-2.5 rounded-[20px] border border-dashed border-zinc-300 text-sm font-medium text-zinc-500 transition-colors hover:border-zinc-400 hover:bg-zinc-50/60 hover:text-zinc-900"
+            style={{ animationDelay: `${(sites.length + (sites.length > 1 ? 1 : 0)) * 60}ms` }}
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100">
+              <Glyph name="plus" />
+            </span>
+            {sites.length ? 'Add a website' : 'Add your first website'}
+          </button>
         )}
       </div>
       <AddSite open={adding} onClose={() => setAdding(false)} />
@@ -173,7 +229,7 @@ export function Sites() {
 
 /**
  * Revenue from sites in different currencies is shown as one total in the main currency (the one most of
- * the money is in), at today's rate. convert() returns null for a currency whose rate isn't known (yet).
+ * the money is in), at today's rate. Returns null for a currency whose rate isn't known (yet).
  */
 /** `ready` turns true once the rates are in (at once with a single currency), so charts draw once, converted. */
 type ToMain = { main: string; ready: boolean; convert: (amount: number, currency: string) => number | null };
@@ -246,7 +302,7 @@ function Revenue({ parts, toMain }: { parts?: { currency: string; amount: number
   );
 }
 
-/** Every site added together, revenue in the main currency (bars included, so they don't add euros to dollars). */
+/** Every site added together, revenue in the main currency. */
 function AllSitesCard({ sites, sparks, toMain }: { sites: Site[]; sparks: SiteSpark[] | null; toMain: ToMain }) {
   const currency = useMemo(() => new Map(sites.map((s) => [s.id, s.currency])), [sites]);
   // Computed once per data change: a new array on every render would restart the chart's animation, and
@@ -263,7 +319,7 @@ function AllSitesCard({ sites, sparks, toMain }: { sites: Site[]; sparks: SiteSp
   );
   const online = sparks?.reduce((n, s) => n + s.online, 0) ?? 0;
   return (
-    <div className="ml-rise card p-5">
+    <div className="ml-rise card p-4 shadow-none">
       <div className="flex items-center gap-3">
         <div className="flex -space-x-2">
           {sites.slice(0, 3).map((s) => (
@@ -272,7 +328,7 @@ function AllSitesCard({ sites, sparks, toMain }: { sites: Site[]; sparks: SiteSp
             </span>
           ))}
         </div>
-        <div className="min-w-0 flex-1 truncate font-semibold">{sites.length} websites</div>
+        <div className="min-w-0 flex-1 truncate text-base font-semibold">{sites.length} websites</div>
         {!!online && <Online n={online} />}
       </div>
       <Sparkline series={series} />
@@ -294,7 +350,7 @@ function Sparkline({ series }: { series?: { visitors: number; revenue: number }[
   const anim = useChartAnim();
   if (!series) return <SparkSkeleton />;
   return (
-    <div className="mt-4 h-20">
+    <div className="mt-3 h-20">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={series} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
           <defs>

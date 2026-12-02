@@ -338,7 +338,7 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {summary.unplaced > 0 && (
-          <p className={`mt-2 text-[11px] ${muted}`}>
+          <p className={`mt-2 text-[0.6875rem] ${muted}`}>
             {summary.unplaced} visitor{summary.unplaced > 1 ? 's' : ''} without a location (arrived before the globe was added) not shown on the map.
           </p>
         )}
@@ -355,7 +355,7 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
             <button
               key={f.id}
               onClick={() => focus(f)}
-              className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] leading-snug ${
+              className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[0.8125rem] leading-snug ${
                 dark ? 'hover:bg-white/10' : 'hover:bg-stone-100'
               } ${f.visitor_id && f.visitor_id === highlight ? (dark ? 'bg-white/10' : 'bg-stone-100') : ''}`}
             >
@@ -384,7 +384,7 @@ export default function LiveView({ onClose }: { onClose: () => void }) {
                   </>
                 )}
                 {f.type === 'refund' && <>was refunded {money(Math.abs(f.amount ?? 0))}</>}
-                <span className={`block text-[11px] ${muted}`}>{fmtAgo(Date.now() - f.ts)} ago</span>
+                <span className={`block text-[0.6875rem] ${muted}`}>{fmtAgo(Date.now() - f.ts)} ago</span>
               </span>
             </button>
           );
