@@ -1,5 +1,4 @@
 import { setTheme, useThemePref, type ThemePref } from '../lib/theme';
-import { Dropdown } from './Dropdown';
 
 const Sun = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -25,37 +24,17 @@ export const THEME_OPTIONS: { value: ThemePref; label: string; Icon: () => JSX.E
   { value: 'system', label: 'System', Icon: Monitor },
 ];
 
-/** Toolbar button: shows the current choice, opens Light / Dark / System. */
+/** Toolbar button: one tap moves Light → Dark → System. The icon shows the current choice. */
 export function ThemeToggle({ className = 'btn h-11 w-11 px-0' }: { className?: string }) {
   const pref = useThemePref();
-  const { Icon, label } = THEME_OPTIONS.find((o) => o.value === pref)!;
+  const i = THEME_OPTIONS.findIndex((o) => o.value === pref);
+  const { Icon, label } = THEME_OPTIONS[i];
+  const next = THEME_OPTIONS[(i + 1) % THEME_OPTIONS.length];
+  const title = `Theme: ${label} (switch to ${next.label.toLowerCase()})`;
   return (
-    <Dropdown
-      align="right"
-      button={
-        <button className={className} aria-label={`Theme: ${label}`} title={`Theme: ${label}`} aria-haspopup="menu">
-          <Icon />
-        </button>
-      }
-    >
-      {(close) =>
-        THEME_OPTIONS.map((o) => (
-          <button
-            key={o.value}
-            role="menuitemradio"
-            aria-checked={pref === o.value}
-            className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-zinc-100 ${pref === o.value ? 'bg-zinc-50 font-semibold text-zinc-900' : 'text-zinc-600'}`}
-            onClick={() => {
-              close();
-              setTheme(o.value);
-            }}
-          >
-            <o.Icon /> {o.label}
-            {pref === o.value && <span className="ml-auto">✓</span>}
-          </button>
-        ))
-      }
-    </Dropdown>
+    <button className={className} onClick={() => setTheme(next.value)} aria-label={title} title={title}>
+      <Icon />
+    </button>
   );
 }
 
