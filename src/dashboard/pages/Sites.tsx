@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshButton } from '../components/RefreshButton';
 import { Skel, SiteCardSkeleton, SparkSkeleton } from '../components/Skeleton';
 import { navigate, useMe } from '../App';
@@ -40,8 +40,23 @@ export function Sites() {
   const dark = useTheme() === 'dark';
   const [period, setPeriod] = usePref('ml_sites_period', '30d');
   const [reloadKey, setReloadKey] = useState(0);
+  // The minute-by-minute refresh skips the previous period (it barely moves, and reading it again costs as much as
+  // the current one): the change shown keeps the figures from the last full load. A click on refresh or a new
+  // period loads everything again.
+  const [auto, setAuto] = useState(false);
   const { data: sites, loading: loadingSites, error: sitesError } = useApi<Site[]>('/api/sites', reloadKey);
-  const { data: sparks, loading: loadingSparks, error: sparksError } = useApi<SiteSpark[]>(`/api/sites-overview?period=${period}`, reloadKey);
+  const { data: raw, loading: loadingSparks, error: sparksError } = useApi<RawSpark[]>(`/api/sites-overview?period=${period}${auto ? '&prev=0' : ''}`, reloadKey);
+  const lastPrev = useRef(new Map<string, Pick<SiteSpark, 'prevVisitors' | 'prevRevenue'>>());
+  const sparks = useMemo<SiteSpark[] | null>(() => {
+    if (!raw) return null;
+    if (raw.every((s) => s.prevVisitors !== undefined)) {
+      lastPrev.current = new Map(raw.map((s) => [s.id, { prevVisitors: s.prevVisitors!, prevRevenue: s.prevRevenue! }]));
+      return raw as SiteSpark[];
+    }
+    return raw.map((s) => ({ ...s, ...(lastPrev.current.get(s.id) ?? { prevVisitors: 0, prevRevenue: 0 }) }));
+  }, [raw]);
+  const reload = () => (setAuto(false), setReloadKey((k) => k + 1));
+  const pickPeriod = (p: string) => (setAuto(false), setPeriod(p));
   const loading = loadingSites || loadingSparks;
   const loadError = sitesError ? `Couldn't load your websites: ${sitesError}` : sparksError ? `Couldn't load the latest numbers: ${sparksError}` : null;
 
@@ -51,7 +66,11 @@ export function Sites() {
 
   // Keep the numbers fresh while the page sits open.
   useEffect(() => {
-    const t = setInterval(() => document.visibilityState === 'visible' && setReloadKey((k) => k + 1), AUTO_REFRESH_MS);
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      setAuto(true);
+      setReloadKey((k) => k + 1);
+    }, AUTO_REFRESH_MS);
     return () => clearInterval(t);
   }, []);
 
@@ -160,7 +179,7 @@ export function Sites() {
             >
               {(close) =>
                 PERIODS.map((p) => (
-                  <button key={p.value} className={`${MENU_ITEM} ${period === p.value ? 'font-semibold text-zinc-900' : ''}`} onClick={() => (close(), setPeriod(p.value))}>
+                  <button key={p.value} className={`${MENU_ITEM} ${period === p.value ? 'font-semibold text-zinc-900' : ''}`} onClick={() => (close(), pickPeriod(p.value))}>
                     {p.label.replace(/^last/, 'Last')}
                     {period === p.value && <Glyph name="check" size={14} className="ml-auto text-zinc-500" />}
                   </button>
@@ -173,7 +192,7 @@ export function Sites() {
         </div>
         <RefreshButton
           className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 shrink-0"
-          onClick={() => setReloadKey((k) => k + 1)}
+          onClick={reload}
           loading={loading}
           title="Refresh (also every minute)"
         />
@@ -236,11 +255,14 @@ export function Sites() {
   );
 }
 
+/** What /api/sites-overview returns: without the previous period when the page refreshes itself. */
+type RawSpark = Omit<SiteSpark, 'prevVisitors' | 'prevRevenue'> & Partial<Pick<SiteSpark, 'prevVisitors' | 'prevRevenue'>>;
+
 /**
  * Revenue from sites in different currencies is shown as one total in the main currency (the one most of
- * the money is in), at today's rate. Returns null for a currency whose rate isn't known (yet).
+ * the money is in), at today's rate. `convert` returns null for a currency whose rate isn't known (yet);
+ * `ready` turns true once the rates are in (at once with a single currency), so charts draw once, converted.
  */
-/** `ready` turns true once the rates are in (at once with a single currency), so charts draw once, converted. */
 type ToMain = { main: string; ready: boolean; convert: (amount: number, currency: string) => number | null };
 
 function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMain {

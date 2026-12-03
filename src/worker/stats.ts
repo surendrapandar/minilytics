@@ -593,20 +593,24 @@ export interface SiteSpark {
   id: string;
   visitors: number;
   revenue: number;
-  /** The same totals over the equal span just before, for the change shown on the websites page. */
-  prevVisitors: number;
-  prevRevenue: number;
+  /** The same totals over the equal span just before, for the change shown on the websites page. Left out with `withPrev` false. */
+  prevVisitors?: number;
+  prevRevenue?: number;
   online: number;
   series: { visitors: number; revenue: number }[];
 }
 
 /** Totals and a small visitors/revenue series for every site the user can see, in one round trip. */
-export async function sparklines(db: D1Database, siteIds: string[], period: string, now = Date.now()): Promise<SiteSpark[]> {
+/**
+ * `withPrev` false skips the previous span (two more scans): the websites page asks for it when it opens or the period
+ * changes, and its minute-by-minute refresh keeps the change it already shows.
+ */
+export async function sparklines(db: D1Database, siteIds: string[], period: string, now = Date.now(), withPrev = true): Promise<SiteSpark[]> {
   if (!siteIds.length) return [];
   // D1 allows 100 bound parameters per statement.
   if (siteIds.length > 90) {
     const chunks = [];
-    for (let i = 0; i < siteIds.length; i += 90) chunks.push(sparklines(db, siteIds.slice(i, i + 90), period, now));
+    for (let i = 0; i < siteIds.length; i += 90) chunks.push(sparklines(db, siteIds.slice(i, i + 90), period, now, withPrev));
     return (await Promise.all(chunks)).flat();
   }
   const [span, n] = SPARK_PERIODS[period] ?? SPARK_PERIODS['30d'];
@@ -615,17 +619,11 @@ export async function sparklines(db: D1Database, siteIds: string[], period: stri
   const ids = siteIds.map(() => '?').join(', ');
   const bucket = (col: string) => `MIN(${n - 1}, CAST((${col} - ${from}) / ${width} AS INTEGER))`;
 
-  const [totals, pay, prevTotals, prevPay, online, vs, rs] = await db.batch([
+  const [totals, pay, online, vs, rs, prevTotals, prevPay] = await db.batch([
     db
       .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? GROUP BY site_id`)
       .bind(...siteIds, from),
     db.prepare(`SELECT site_id, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? GROUP BY site_id`).bind(...siteIds, from),
-    db
-      .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? AND started_at < ? GROUP BY site_id`)
-      .bind(...siteIds, from - span, from),
-    db
-      .prepare(`SELECT site_id, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? AND ts < ? GROUP BY site_id`)
-      .bind(...siteIds, from - span, from),
     db
       .prepare(
         `SELECT site_id, COUNT(DISTINCT visitor_id) AS n FROM sessions
@@ -641,18 +639,28 @@ export async function sparklines(db: D1Database, siteIds: string[], period: stri
     db
       .prepare(`SELECT site_id, ${bucket('ts')} AS b, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? GROUP BY site_id, b`)
       .bind(...siteIds, from),
+    ...(withPrev
+      ? [
+          db
+            .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? AND started_at < ? GROUP BY site_id`)
+            .bind(...siteIds, from - span, from),
+          db
+            .prepare(`SELECT site_id, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? AND ts < ? GROUP BY site_id`)
+            .bind(...siteIds, from - span, from),
+        ]
+      : []),
   ]);
 
   const byId = (rows: unknown[], field: string) => new Map((rows as any[]).map((r) => [r.site_id, r[field] as number]));
   const v = byId(totals.results, 'v');
   const r = byId(pay.results, 'r');
   const o = byId(online.results, 'n');
-  const pv = byId(prevTotals.results, 'v');
-  const pr = byId(prevPay.results, 'r');
+  const pv = prevTotals && byId(prevTotals.results, 'v');
+  const pr = prevPay && byId(prevPay.results, 'r');
   const out = new Map(
     siteIds.map((id) => [
       id,
-      { id, visitors: v.get(id) ?? 0, revenue: r.get(id) ?? 0, prevVisitors: pv.get(id) ?? 0, prevRevenue: pr.get(id) ?? 0, online: o.get(id) ?? 0, series: Array.from({ length: n }, () => ({ visitors: 0, revenue: 0 })) },
+      { id, visitors: v.get(id) ?? 0, revenue: r.get(id) ?? 0, ...(pv && pr && { prevVisitors: pv.get(id) ?? 0, prevRevenue: pr.get(id) ?? 0 }), online: o.get(id) ?? 0, series: Array.from({ length: n }, () => ({ visitors: 0, revenue: 0 })) },
     ]),
   );
   for (const row of vs.results as any[]) out.get(row.site_id)!.series[row.b].visitors = row.v;

@@ -33,6 +33,16 @@ describe('sites overview', () => {
     expect(s).toMatchObject({ visitors: 3, revenue: 5000, prevVisitors: 2, prevRevenue: 2000 });
   });
 
+  it('skips the previous span when asked, with the same current totals', async () => {
+    const { db, d1: D1 } = d1();
+    db.exec(`INSERT INTO sites (id, name, domain, api_key, created_at) VALUES ('s1', 'One', 'one.dev', 'k', 0)`);
+    db.prepare(`INSERT INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, source, channel) VALUES ('s1', 'a', 'v1', ?, ?, 'Direct', 'Direct')`).run(NOW - DAY, NOW - DAY);
+    const [s] = await sparklines(D1, ['s1'], '7d', NOW, false);
+    expect(s.visitors).toBe(1);
+    expect(s).not.toHaveProperty('prevVisitors');
+    expect(s).not.toHaveProperty('prevRevenue');
+  });
+
   it('reports zero before the first visit', async () => {
     const { db, d1: D1 } = d1();
     db.exec(`INSERT INTO sites (id, name, domain, api_key, created_at) VALUES ('s1', 'One', 'one.dev', 'k', 0)`);

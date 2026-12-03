@@ -222,7 +222,8 @@ app.use('/api/sites-overview', requireUser);
 app.get('/api/sites-overview', async (c) => {
   const access = siteAccessSql(c.env, c.get('user'));
   const rows = await c.env.DB.prepare(`SELECT s.id FROM sites s WHERE ${access.sql}`).bind(...access.params).all<{ id: string }>();
-  return c.json(await sparklines(c.env.DB, rows.results.map((r) => r.id), c.req.query('period') ?? '30d'));
+  // prev=0: the page's automatic refresh, which keeps the previous-period change it already shows.
+  return c.json(await sparklines(c.env.DB, rows.results.map((r) => r.id), c.req.query('period') ?? '30d', Date.now(), c.req.query('prev') !== '0'));
 });
 
 // Today's rate between two currencies, so the all-websites view can add revenue from sites in different currencies.
