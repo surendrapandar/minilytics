@@ -593,6 +593,9 @@ export interface SiteSpark {
   id: string;
   visitors: number;
   revenue: number;
+  /** The same totals over the equal span just before, for the change shown on the websites page. */
+  prevVisitors: number;
+  prevRevenue: number;
   online: number;
   series: { visitors: number; revenue: number }[];
 }
@@ -612,11 +615,17 @@ export async function sparklines(db: D1Database, siteIds: string[], period: stri
   const ids = siteIds.map(() => '?').join(', ');
   const bucket = (col: string) => `MIN(${n - 1}, CAST((${col} - ${from}) / ${width} AS INTEGER))`;
 
-  const [totals, pay, online, vs, rs] = await db.batch([
+  const [totals, pay, prevTotals, prevPay, online, vs, rs] = await db.batch([
     db
       .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? GROUP BY site_id`)
       .bind(...siteIds, from),
     db.prepare(`SELECT site_id, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? GROUP BY site_id`).bind(...siteIds, from),
+    db
+      .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? AND started_at < ? GROUP BY site_id`)
+      .bind(...siteIds, from - span, from),
+    db
+      .prepare(`SELECT site_id, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? AND ts < ? GROUP BY site_id`)
+      .bind(...siteIds, from - span, from),
     db
       .prepare(
         `SELECT site_id, COUNT(DISTINCT visitor_id) AS n FROM sessions
@@ -638,10 +647,12 @@ export async function sparklines(db: D1Database, siteIds: string[], period: stri
   const v = byId(totals.results, 'v');
   const r = byId(pay.results, 'r');
   const o = byId(online.results, 'n');
+  const pv = byId(prevTotals.results, 'v');
+  const pr = byId(prevPay.results, 'r');
   const out = new Map(
     siteIds.map((id) => [
       id,
-      { id, visitors: v.get(id) ?? 0, revenue: r.get(id) ?? 0, online: o.get(id) ?? 0, series: Array.from({ length: n }, () => ({ visitors: 0, revenue: 0 })) },
+      { id, visitors: v.get(id) ?? 0, revenue: r.get(id) ?? 0, prevVisitors: pv.get(id) ?? 0, prevRevenue: pr.get(id) ?? 0, online: o.get(id) ?? 0, series: Array.from({ length: n }, () => ({ visitors: 0, revenue: 0 })) },
     ]),
   );
   for (const row of vs.results as any[]) out.get(row.site_id)!.series[row.b].visitors = row.v;

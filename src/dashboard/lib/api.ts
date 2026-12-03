@@ -43,6 +43,9 @@ export interface SiteSpark {
   id: string;
   visitors: number;
   revenue: number;
+  /** The same totals over the equal span just before (the change against it is shown on the websites page). */
+  prevVisitors: number;
+  prevRevenue: number;
   online: number;
   series: { visitors: number; revenue: number }[];
 }

@@ -66,6 +66,9 @@ export function Sites() {
   const toMain = useMainCurrency(sites, sparks);
   const totalVisitors = sparks?.reduce((n, s) => n + s.visitors, 0) ?? 0;
   const allRevenue = sparks && sites ? sparks.map((s) => ({ currency: sites.find((x) => x.id === s.id)?.currency ?? 'USD', amount: s.revenue })) : undefined;
+  const prevRevenue = sparks && sites ? sparks.map((s) => ({ currency: sites.find((x) => x.id === s.id)?.currency ?? 'USD', amount: s.prevRevenue })) : undefined;
+  const prevVisitors = sparks?.reduce((n, s) => n + s.prevVisitors, 0) ?? 0;
+  const prevLabel = (PERIODS.find((p) => p.value === period)?.label ?? 'last 30 days').replace(/^last/, 'previous');
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:py-12">
@@ -166,6 +169,7 @@ export function Sites() {
             </Dropdown>
             </span>
           </div>
+          {sparks && <PeriodChange visitors={[totalVisitors, prevVisitors]} revenue={[allRevenue, prevRevenue]} toMain={toMain} label={prevLabel} />}
         </div>
         <RefreshButton
           className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 shrink-0"
@@ -184,7 +188,7 @@ export function Sites() {
       {/* Cards rise in one after the other; the numbers dim while a new period loads. */}
       <div className={`mt-8 grid grid-cols-1 gap-6 transition-opacity duration-300 sm:grid-cols-2 lg:grid-cols-3 ${loadingSparks && sparks ? 'opacity-50' : ''}`}>
         {!sites && !loadError && Array.from({ length: 3 }, (_, i) => <SiteCardSkeleton key={i} />)}
-        {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} />}
+        {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} prevLabel={prevLabel} />}
         {sites?.map((s, i) => {
           const spark = bySite.get(s.id);
           return (
@@ -204,7 +208,12 @@ export function Sites() {
                 </span>
               </div>
               <Sparkline series={spark?.series} />
-              <Totals visitors={spark?.visitors} revenue={spark ? [{ currency: s.currency, amount: spark.revenue }] : undefined} toMain={toMain} />
+              <Totals
+                visitors={spark?.visitors}
+                revenue={spark ? [{ currency: s.currency, amount: spark.revenue }] : undefined}
+                prev={spark && { visitors: spark.prevVisitors, revenue: [{ currency: s.currency, amount: spark.prevRevenue }], label: prevLabel }}
+                toMain={toMain}
+              />
             </button>
           );
         })}
@@ -303,7 +312,7 @@ function Revenue({ parts, toMain }: { parts?: { currency: string; amount: number
 }
 
 /** Every site added together, revenue in the main currency. */
-function AllSitesCard({ sites, sparks, toMain }: { sites: Site[]; sparks: SiteSpark[] | null; toMain: ToMain }) {
+function AllSitesCard({ sites, sparks, toMain, prevLabel }: { sites: Site[]; sparks: SiteSpark[] | null; toMain: ToMain; prevLabel: string }) {
   const currency = useMemo(() => new Map(sites.map((s) => [s.id, s.currency])), [sites]);
   // Computed once per data change: a new array on every render would restart the chart's animation, and
   // waiting for the rates keeps it from drawing unconverted and then jumping to the converted amounts.
@@ -332,7 +341,18 @@ function AllSitesCard({ sites, sparks, toMain }: { sites: Site[]; sparks: SiteSp
         {!!online && <Online n={online} />}
       </div>
       <Sparkline series={series} />
-      <Totals visitors={sparks?.reduce((n, s) => n + s.visitors, 0)} revenue={sparks?.map((s) => ({ currency: currency.get(s.id) ?? 'USD', amount: s.revenue }))} toMain={toMain} />
+      <Totals
+        visitors={sparks?.reduce((n, s) => n + s.visitors, 0)}
+        revenue={sparks?.map((s) => ({ currency: currency.get(s.id) ?? 'USD', amount: s.revenue }))}
+        prev={
+          sparks && {
+            visitors: sparks.reduce((n, s) => n + s.prevVisitors, 0),
+            revenue: sparks.map((s) => ({ currency: currency.get(s.id) ?? 'USD', amount: s.prevRevenue })),
+            label: prevLabel,
+          }
+        }
+        toMain={toMain}
+      />
     </div>
   );
 }
@@ -373,15 +393,78 @@ function CountUp({ value, fmt }: { value: number; fmt: (n: number) => string }) 
   return <>{fmt(useCountUp(value))}</>;
 }
 
-function Totals({ visitors, revenue, toMain }: { visitors?: number; revenue?: { currency: string; amount: number }[]; toMain: ToMain }) {
+type Parts = { currency: string; amount: number }[];
+
+function Totals({ visitors, revenue, prev, toMain }: { visitors?: number; revenue?: Parts; prev?: { visitors: number; revenue: Parts; label: string } | null; toMain: ToMain }) {
+  const cur = revenue && moneyTotal(revenue, toMain);
+  const before = prev && moneyTotal(prev.revenue, toMain);
   return (
     <div className="mt-3 text-sm tabular-nums text-stone-500">
-      <span className="font-semibold text-ink">{visitors === undefined ? <Skel className="inline-block h-3.5 w-10 align-middle" /> : <CountUp value={visitors} fmt={fmtNumber} />}</span> {visitors === 1 ? 'visitor' : 'visitors'}
+      {/* Each figure stays with its label and change, so a narrow card wraps at the dot. */}
+      <span className="whitespace-nowrap">
+        <span className="font-semibold text-ink">{visitors === undefined ? <Skel className="inline-block h-3.5 w-10 align-middle" /> : <CountUp value={visitors} fmt={fmtNumber} />}</span> {visitors === 1 ? 'visitor' : 'visitors'}
+        {prev && visitors !== undefined && <Change cur={visitors} prev={prev.visitors} title={`${cap(prev.label)}: ${fmtNumber(prev.visitors)} visitors`} className="ml-1.5" />}
+      </span>
       {' · '}
-      <span className="font-semibold text-ink">
-        <Revenue parts={revenue} toMain={toMain} />
-      </span>{' '}
-      revenue
+      <span className="whitespace-nowrap">
+        <span className="font-semibold text-ink">
+          <Revenue parts={revenue} toMain={toMain} />
+        </span>{' '}
+        revenue
+        {cur && before && <Change cur={cur.amount} prev={before.amount} title={`${cap(prev!.label)}: ${fmtMoney(before.amount, cur.currency, currencyDecimals(cur.currency))}`} className="ml-1.5" />}
+      </span>
+    </div>
+  );
+}
+
+/** Everything in one currency: as is when there's a single one, converted to the main one otherwise (null while a rate is missing). */
+function moneyTotal(parts: Parts, toMain: ToMain): { amount: number; currency: string } | null {
+  const currencies = new Set(parts.map((p) => p.currency));
+  if (currencies.size <= 1) return { amount: parts.reduce((n, p) => n + p.amount, 0), currency: parts[0]?.currency ?? toMain.main };
+  let amount = 0;
+  for (const p of parts) {
+    const v = toMain.convert(p.amount, p.currency);
+    if (v === null) return null;
+    amount += v;
+  }
+  return { amount, currency: toMain.main };
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The change against the previous equal span, as on the site dashboard's KPI tiles. Nothing when there's nothing to compare with. */
+function Change({ cur, prev, title, className = '' }: { cur: number; prev: number; title: string; className?: string }) {
+  if (!(prev > 0)) return null;
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  const tone = pct > 0 ? 'text-emerald-600' : pct < 0 ? 'text-red-500' : 'text-zinc-400';
+  return (
+    <span className={`cursor-help whitespace-nowrap text-xs font-medium ${tone} ${className}`} title={title}>
+      {Math.abs(pct) > 999 ? '>999' : Math.abs(pct)}% {pct > 0 ? '↑' : pct < 0 ? '↓' : ''}
+    </span>
+  );
+}
+
+/** Under the greeting: how visitors and revenue moved against the previous equal span, all websites together. */
+function PeriodChange({ visitors, revenue, toMain, label }: { visitors: [number, number]; revenue: [Parts | undefined, Parts | undefined]; toMain: ToMain; label: string }) {
+  const cur = revenue[0] && moneyTotal(revenue[0], toMain);
+  const before = revenue[1] && moneyTotal(revenue[1], toMain);
+  const showVisitors = visitors[1] > 0;
+  const showRevenue = !!cur && !!before && before.amount > 0;
+  if (!showVisitors && !showRevenue) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.8125rem] text-zinc-400">
+      {showVisitors && (
+        <span>
+          <Change cur={visitors[0]} prev={visitors[1]} title={`${cap(label)}: ${fmtNumber(visitors[1])} visitors`} /> visitors
+        </span>
+      )}
+      {showVisitors && showRevenue && <span aria-hidden>·</span>}
+      {showRevenue && (
+        <span>
+          <Change cur={cur!.amount} prev={before!.amount} title={`${cap(label)}: ${fmtMoney(before!.amount, cur!.currency, currencyDecimals(cur!.currency))}`} /> revenue
+        </span>
+      )}
+      <span>vs the {label}</span>
     </div>
   );
 }
