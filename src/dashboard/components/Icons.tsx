@@ -53,6 +53,9 @@ const CRAWLER_LOGOS: Readonly<Record<string, string>> = {
   Bytespider: 'bytedance-color.svg',
   Baiduspider: 'baidu-color.svg',
   YandexBot: 'yandex.svg',
+  Meta: 'meta-color.svg',
+  Mistral: 'mistral-color.svg',
+  Apple: 'apple.svg',
 };
 
 export function CrawlerIcon({ name, size = 22 }: { name: string; size?: number }) {
