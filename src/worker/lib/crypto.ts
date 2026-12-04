@@ -110,3 +110,14 @@ export async function passwordsMatch(a: string, b: string): Promise<boolean> {
   ]);
   return safeEqual(bytesToB64(da), bytesToB64(db));
 }
+
+/**
+ * Verify a Razorpay webhook: `X-Razorpay-Signature` is the hex HMAC-SHA256 of the raw body, keyed with the
+ * webhook secret typed in Razorpay → Account & Settings → Webhooks.
+ */
+export async function verifyRazorpaySignature(secret: string, signature: string | null, body: string): Promise<boolean> {
+  if (!secret || !signature) return false;
+  const mac = new Uint8Array(await hmac(enc.encode(secret), body));
+  const expected = Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('');
+  return safeEqual(signature.trim().toLowerCase(), expected);
+}

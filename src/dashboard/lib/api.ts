@@ -34,6 +34,8 @@ export interface Site {
   stripe_webhook_secret?: string | null;
   polar_webhook_secret?: string | null;
   polar_product_ids?: string | null;
+  razorpay_webhook_secret?: string | null;
+  razorpay_filter_ids?: string | null;
   created_at: number;
   visitors24h?: number;
   online?: number;

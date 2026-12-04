@@ -83,6 +83,8 @@ export function Settings({ siteId }: { siteId: string }) {
         stripe_webhook_secret: s.stripe_webhook_secret ?? '',
         polar_webhook_secret: s.polar_webhook_secret ?? '',
         polar_product_ids: s.polar_product_ids ?? '',
+        razorpay_webhook_secret: s.razorpay_webhook_secret ?? '',
+        razorpay_filter_ids: s.razorpay_filter_ids ?? '',
       });
     });
   }, [siteId]);
@@ -94,6 +96,9 @@ export function Settings({ siteId }: { siteId: string }) {
       setSite(s);
       if ('polar_webhook_secret' in patch) {
         setForm((current) => ({ ...current, polar_webhook_secret: s.polar_webhook_secret ?? '' }));
+      }
+      if ('razorpay_webhook_secret' in patch) {
+        setForm((current) => ({ ...current, razorpay_webhook_secret: s.razorpay_webhook_secret ?? '' }));
       }
       setSaved(msg);
       setTimeout(() => setSaved(''), 2000);
@@ -228,7 +233,7 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
   );
 }
 
-type Provider = 'dodo' | 'stripe' | 'polar' | 'api';
+type Provider = 'dodo' | 'stripe' | 'polar' | 'razorpay' | 'api';
 
 interface RevenueProps {
   site: Site;
@@ -245,17 +250,19 @@ function Revenue(props: RevenueProps) {
   const [provider, setProvider] = useState<Provider>(() => {
     if (site.dodo_webhook_secret) return 'dodo';
     if (site.stripe_webhook_secret) return 'stripe';
-    return site.polar_webhook_secret ? 'polar' : 'dodo';
+    if (site.polar_webhook_secret) return 'polar';
+    return site.razorpay_webhook_secret ? 'razorpay' : 'dodo';
   });
   const tabs: { id: Provider; label: string; icon: ReactNode; connected?: boolean }[] = [
     { id: 'dodo', label: 'Dodo Payments', icon: <Favicon domain="dodopayments.com" size={18} />, connected: !!site.dodo_webhook_secret },
     { id: 'stripe', label: 'Stripe', icon: <Favicon domain="stripe.com" size={18} />, connected: !!site.stripe_webhook_secret },
     { id: 'polar', label: 'Polar', icon: <Favicon domain="polar.sh" size={18} />, connected: !!site.polar_webhook_secret },
+    { id: 'razorpay', label: 'Razorpay', icon: <Favicon domain="razorpay.com" size={18} />, connected: !!site.razorpay_webhook_secret },
     { id: 'api', label: 'Other / API', icon: <span className="font-mono text-xs text-stone-500">{'{ }'}</span> },
   ];
   return (
     <Section title="3. Connect payments" desc="Each payment is linked to the visitor who paid and the source that brought them.">
-      <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -273,6 +280,7 @@ function Revenue(props: RevenueProps) {
       {provider === 'dodo' && <DodoSetup {...props} />}
       {provider === 'stripe' && <StripeSetup {...props} />}
       {provider === 'polar' && <PolarSetup key={site.id} {...props} />}
+      {provider === 'razorpay' && <RazorpaySetup {...props} />}
       {provider === 'api' && <ApiSetup {...props} />}
     </Section>
   );
@@ -516,6 +524,61 @@ await polar.checkouts.create({
         </form>
       </details>
       <ProviderFooter anchor="polar" note="Orders without a visitor match still count toward site revenue." />
+    </>
+  );
+}
+
+function RazorpaySetup({ site, origin, form, set, save }: RevenueProps) {
+  return (
+    <>
+      <Steps>
+        <Step
+          n={1}
+          title={
+            <>
+              In Razorpay → <b>Account &amp; Settings → Webhooks</b>, add this URL, type a secret, and select{' '}
+              <code>payment.captured</code>, <code>order.paid</code>, <code>payment_link.paid</code>,{' '}
+              <code>subscription.charged</code> and <code>refund.processed</code>:
+            </>
+          }
+        >
+          <CopyField value={`${origin}/api/webhooks/razorpay/${site.id}`} />
+        </Step>
+        <Step n={2} title="Connect this site to Razorpay.">
+          <label className="block text-sm font-medium" htmlFor="razorpay-filter">Payment link or plan IDs (optional)</label>
+          <p className="text-stone-500">
+            If this Razorpay account sells for several sites, list the payment links (<code>plink_…</code>) and subscription plans
+            (<code>plan_…</code>) that belong to {site.name}, or add <code>ml_site_id</code> to the notes below. Blank accepts all payments.
+          </p>
+          <input id="razorpay-filter" className="input font-mono" placeholder="plink_abc123, plan_def456" value={form.razorpay_filter_ids ?? ''}
+            onChange={(e) => set({ razorpay_filter_ids: e.target.value })} />
+          <p className="mt-3 text-sm font-medium">Webhook secret (the one you typed in Razorpay)</p>
+          <SecretField
+            value={form.razorpay_webhook_secret ?? ''}
+            configured={!!site.razorpay_webhook_secret}
+            onChange={(v) => set({ razorpay_webhook_secret: v })}
+            onSave={() => save({ razorpay_webhook_secret: form.razorpay_webhook_secret ?? '', razorpay_filter_ids: form.razorpay_filter_ids ?? '' }, 'Razorpay settings saved')}
+          />
+        </Step>
+        <Step n={3} title="Pass the visitor as notes on the order, payment link or subscription:">
+          <Code label="checkout.ts">{`const jar = await cookies(); // next/headers
+const notes = {
+  ml_visitor_id: jar.get('ml_vid')?.value ?? '',
+  ml_session_id: jar.get('ml_sid')?.value ?? '',
+  ml_site_id: '${site.id}', // only needed if one Razorpay account sells for several sites
+};
+
+await razorpay.orders.create({ amount: 49900, currency: 'INR', notes });
+// Payment links: razorpay.paymentLink.create({ ..., notes,
+//   callback_url: 'https://${site.domain}/thanks', callback_method: 'get' })`}</Code>
+          <p className="text-stone-500">
+            Razorpay Checkout in the browser? Put the same keys in its <code>notes</code> option. Payment links with a{' '}
+            <code>callback_url</code> on this site are also matched on the return page (Razorpay adds{' '}
+            <code>?razorpay_payment_id=</code>).
+          </p>
+        </Step>
+      </Steps>
+      <ProviderFooter anchor="razorpay" note="Payments in another currency are converted to this site's currency. No notes? Payments are still matched by return page, email or timing." />
     </>
   );
 }

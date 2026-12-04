@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { classify } from '../shared/sources';
 import { polarCheckoutId } from '../shared/polar';
+import { razorpayPaymentId } from '../shared/razorpay';
 import { siteOwnerActive } from './auth';
 import { getSite, type AppEnv, type Site } from './env';
 import { cookielessIds, type VisitHints } from './cookieless';
@@ -239,9 +240,15 @@ function claimPayment(db: D1Database, siteId: string, vid: string, url: URL, now
   const q = url.searchParams;
   const legacyId = q.get('payment_id') ?? q.get('subscription_id') ?? q.get('session_id');
   const legacy = legacyId && /^(pay|sub)_[\w-]{4,64}$|^cs_(test|live)_\w{4,200}$/.test(legacyId);
-  const paymentId = legacy ? legacyId : polarCheckoutId(q.get('checkout_id'));
+  const razorpay = q.get('razorpay_payment_id');
+  const razorpayId = razorpay && /^pay_\w{4,64}$/.test(razorpay) ? razorpayPaymentId(razorpay) : null;
+  const paymentId = legacy ? legacyId : razorpayId ?? polarCheckoutId(q.get('checkout_id'));
   if (!paymentId) return [];
-  const match = legacy ? '? IN (id, subscription_id, checkout_id)' : "provider = 'polar' AND checkout_id = ?";
+  const match = legacy
+    ? '? IN (id, subscription_id, checkout_id)'
+    : razorpayId
+      ? "provider = 'razorpay' AND id = ?"
+      : "provider = 'polar' AND checkout_id = ?";
   return [
     db
       .prepare('INSERT OR IGNORE INTO payment_claims (site_id, payment_id, visitor_id, ts) VALUES (?, ?, ?, ?)')
