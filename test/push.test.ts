@@ -265,3 +265,39 @@ describe('flushPush', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toEqual({ n: 0 });
   });
 });
+
+// ---------- Stripe renewals: the invoice is created about an hour before it is charged
+
+describe('Stripe invoice.paid', () => {
+  async function deliver(db: DatabaseSync, object: Record<string, unknown>) {
+    const { Hono } = await import('hono');
+    const { handleStripeWebhook } = await import('../src/worker/payments');
+    const { webcrypto: wc } = await import('node:crypto');
+    const app = new Hono<any>().post('/api/webhooks/stripe/:siteId', handleStripeWebhook);
+    const body = JSON.stringify({ type: 'invoice.paid', data: { object } });
+    const t = Math.floor(Date.now() / 1000);
+    const key = await wc.subtle.importKey('raw', new TextEncoder().encode('whsec_test'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = new Uint8Array(await wc.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${body}`)));
+    const v1 = Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('');
+    return app.request('/api/webhooks/stripe/s1', { method: 'POST', body, headers: { 'stripe-signature': `t=${t},v1=${v1}` } }, { DB: d1(db) } as unknown as Env);
+  }
+
+  it('dates a renewal when it was paid, so it is still announced', async () => {
+    const db = schemaDb();
+    seed(db);
+    db.prepare("UPDATE sites SET stripe_webhook_secret = 'whsec_test' WHERE id = 's1'").run();
+    const paidAt = Math.floor(Date.now() / 1000);
+    const res = await deliver(db, {
+      id: 'in_renewal',
+      billing_reason: 'subscription_cycle',
+      amount_paid: 3900,
+      currency: 'eur',
+      customer: 'cus_1',
+      created: paidAt - 3700,
+      status_transitions: { paid_at: paidAt },
+    });
+    expect(res.status).toBe(200);
+    expect((db.prepare("SELECT ts, renewal FROM payments WHERE id = 'in_renewal'").get() as any)).toEqual({ ts: paidAt * 1000, renewal: 1 });
+    expect(outbox(db)).toEqual(['in_renewal']);
+  });
+});
