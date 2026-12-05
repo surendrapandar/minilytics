@@ -11,23 +11,33 @@ export const MAX_BODY = 256 * 1024;
 /** User-agent claims only; this does not verify crawler ownership.
  * OpenAI: https://developers.openai.com/api/docs/bots
  * Anthropic: https://privacy.claude.com/en/articles/8896518
+ * Meta: https://developers.facebook.com/docs/sharing/webmasters/web-crawlers
  */
 export function classifyBot(ua: string): { bot: string; category: string } | null {
   const rules: [RegExp, string, string][] = [
     [/ChatGPT-User/i, 'ChatGPT-User', 'AI assistant'],
     [/Claude-User/i, 'Claude-User', 'AI assistant'],
     [/Perplexity-User/i, 'Perplexity-User', 'AI assistant'],
+    [/Meta-ExternalFetcher/i, 'Meta-ExternalFetcher', 'AI assistant'],
+    [/MistralAI-User/i, 'MistralAI-User', 'AI assistant'],
+    [/DuckAssistBot/i, 'DuckAssistBot', 'AI assistant'],
     [/GPTBot/i, 'GPTBot', 'AI training'],
     [/ClaudeBot/i, 'ClaudeBot', 'AI training'],
     [/Bytespider/i, 'Bytespider', 'AI training'],
+    [/Meta-ExternalAgent/i, 'Meta-ExternalAgent', 'AI training'],
+    [/FacebookBot/i, 'FacebookBot', 'AI training'],
+    [/CCBot/i, 'CCBot', 'AI training'],
     [/OAI-SearchBot/i, 'OAI-SearchBot', 'AI search'],
     [/Claude-SearchBot/i, 'Claude-SearchBot', 'AI search'],
     [/PerplexityBot/i, 'PerplexityBot', 'AI search'],
+    [/Amazonbot/i, 'Amazonbot', 'AI search'],
     [/Googlebot/i, 'Googlebot', 'Search engine'],
     [/bingbot/i, 'Bingbot', 'Search engine'],
     [/DuckDuckBot/i, 'DuckDuckBot', 'Search engine'],
     [/Baiduspider/i, 'Baiduspider', 'Search engine'],
     [/YandexBot/i, 'YandexBot', 'Search engine'],
+    [/Applebot/i, 'Applebot', 'Search engine'],
+    [/PetalBot/i, 'PetalBot', 'Search engine'],
     [/facebookexternalhit|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|WhatsApp/i, 'Link preview', 'Preview'],
     [/AhrefsBot|SemrushBot|MJ12bot|DotBot/i, 'SEO crawler', 'SEO'],
   ];

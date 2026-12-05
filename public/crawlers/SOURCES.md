@@ -13,3 +13,6 @@ https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
 - ByteDance · Bytespider: https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/bytedance-color.svg
 - Baidu: https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/baidu-color.svg
 - Yandex: https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/yandex.svg
+- Meta: https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/meta-color.svg
+- Mistral: https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/mistral-color.svg
+- Apple: https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/apple.svg

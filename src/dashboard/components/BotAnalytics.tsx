@@ -47,9 +47,31 @@ function provider(bot: string): string {
   if (/Perplexity/.test(bot)) return 'Perplexity';
   if (/Google/.test(bot)) return 'Google';
   if (/Bing/.test(bot)) return 'Bing';
-  if (/DuckDuck/.test(bot)) return 'DuckDuckGo';
+  if (/DuckDuck|DuckAssist/.test(bot)) return 'DuckDuckGo';
+  if (/Meta-|FacebookBot/.test(bot)) return 'Meta';
+  if (/Applebot/.test(bot)) return 'Apple';
+  if (/Amazonbot/.test(bot)) return 'Amazon';
+  if (/MistralAI/.test(bot)) return 'Mistral';
+  if (bot === 'CCBot') return 'Common Crawl';
   return bot;
 }
+
+/** Each provider's line, bar and logo frame in its own brand colour; the palette for the rest. */
+const BRAND: Record<string, string> = {
+  ChatGPT: '#10a37f',
+  Claude: '#d97757',
+  Perplexity: '#22b8cd',
+  Google: '#4285f4',
+  Bing: '#048fce',
+  DuckDuckGo: '#de5833',
+  Bytespider: '#3c8cff',
+  Baiduspider: '#2932e1',
+  YandexBot: '#fc3f1d',
+  Meta: '#0866ff',
+  Apple: '#8e8e93',
+  Amazon: '#ff9900',
+  Mistral: '#fa520f',
+};
 
 export function BotAnalytics() {
   const { site, q, reloadKey } = useDash();
@@ -102,7 +124,7 @@ export function BotAnalytics() {
     for (const r of data.pages) pageTotals.set(r.path, (pageTotals.get(r.path) ?? 0) + r.requests);
     const totals = view === 'crawlers' ? botTotals : pageTotals;
     const palette = view === 'crawlers' ? options.bots : options.pages;
-    const rows = [...totals].map(([name, requests]) => ({ name, requests, color: COLORS[Math.max(0, palette.findIndex(o => o.name === name)) % COLORS.length] }))
+    const rows = [...totals].map(([name, requests]) => ({ name, requests, color: (view === 'crawlers' && BRAND[name]) || COLORS[Math.max(0, palette.findIndex(o => o.name === name)) % COLORS.length] }))
       .sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name)).slice(0, 100);
     const lines = rows.slice(0, 10).map((r, i) => ({ ...r, key: `series${i}` }));
     const byName = new Map(lines.map(l => [l.name, l.key]));
