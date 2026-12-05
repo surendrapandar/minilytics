@@ -218,6 +218,8 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
         </div>
       )}
 
+      <ShareSection site={site} origin={origin} onChange={(share_token) => setSite({ ...site, share_token })} onError={setError} />
+
       <Section title="Danger zone">
         <button
           className="btn border-red-200 text-red-600"
@@ -231,6 +233,55 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
         </button>
       </Section>
     </div>
+  );
+}
+
+/** Public read-only dashboard: a switch, and the link to copy once it's on. */
+function ShareSection({ site, origin, onChange, onError }: { site: Site; origin: string; onChange: (token: string | null) => void; onError: (msg: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const on = !!site.share_token;
+  const url = `${origin}/share/${site.share_token}`;
+  async function toggle() {
+    if (on && !confirm('Turn off the public link? Anyone who has it loses access, and turning it back on makes a new link.')) return;
+    setBusy(true);
+    onError('');
+    try {
+      const r = await api<{ share_token: string | null }>(`/api/sites/${site.id}/share`, { method: 'POST', json: { enabled: !on } });
+      onChange(r.share_token);
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Section
+      title="Public dashboard"
+      desc="Share a read-only view of this site's analytics. Visitors' names, emails and profiles are never shown."
+    >
+      <label className="flex cursor-pointer items-center justify-between gap-4">
+        <span className="text-sm font-medium">{on ? 'Anyone with the link can view' : 'Only you can view'}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="Share the dashboard publicly"
+          disabled={busy}
+          onClick={toggle}
+          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-emerald-500' : 'bg-stone-300'}`}
+        >
+          <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`} />
+        </button>
+      </label>
+      {on && (
+        <div className="mt-4 space-y-2">
+          <CopyField value={url} />
+          <a className="inline-block text-sm font-medium text-stone-500 hover:text-ink" href={url} target="_blank" rel="noopener">
+            Open the public page →
+          </a>
+        </div>
+      )}
+    </Section>
   );
 }
 

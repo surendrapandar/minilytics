@@ -3,6 +3,10 @@ import type { Query, Site } from './api';
 
 export interface Dash {
   site: Site;
+  /** Where the stats come from: /api/sites/<id> for the owner, /api/share/<token> on a public link. */
+  base: string;
+  /** Public read-only link: no editing, no settings, nothing that identifies a visitor. */
+  shared: boolean;
   q: Query;
   reloadKey: number;
   decimals: number;

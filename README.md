@@ -348,6 +348,14 @@ npm run import:datafast -- --site <site-id> ./datafast-export.zip
 npm run import:datafast -- --site <site-id> --remote ./datafast-export.zip
 ```
 
+## Share a public dashboard
+
+In site Settings → **Public dashboard**, turn the switch on and copy the link (`https://YOUR-HOST/share/<token>`).
+Anyone with it sees the same dashboard as you, read-only and without signing in: chart, sources, pages, locations,
+devices, goals, funnels, the live map and bot analytics. Visitors stay anonymous: names and emails are stripped, and the
+Users and Journey tabs and visitor profiles aren't part of the public page. Turning the switch off kills the link for
+good; turning it back on makes a new one.
+
 ## Use it from AI assistants (MCP)
 
 Minilytics is also an [MCP](https://modelcontextprotocol.io) server, so Claude, ChatGPT, Cursor and other AI tools can read your analytics and answer questions like *"Which sources made the most money this month?"*, *"Why did revenue drop this week?"* or *"Where do visitors drop off between /pricing and checkout?"*.

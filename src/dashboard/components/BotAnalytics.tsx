@@ -75,7 +75,7 @@ const BRAND: Record<string, string> = {
 };
 
 export function BotAnalytics() {
-  const { site, q, reloadKey } = useDash();
+  const { site, base, shared, q, reloadKey } = useDash();
   const anim = useChartAnim();
   const [active, setActive] = useState<Group>('answers');
   // null means all; [] deliberately means none.
@@ -99,7 +99,7 @@ export function BotAnalytics() {
     controls.current?.querySelector<HTMLInputElement>('[role="dialog"] input')?.focus();
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
   }, [menu]);
-  const url = `/api/sites/${site.id}/bots?${qs({ ...q, filters: {} })}`;
+  const url = `${base}/bots?${qs({ ...q, filters: {} })}`;
   const { data: all, error: baseError } = useApi<BotData>(url, reloadKey);
   const options = useMemo(() => {
     if (!all) return null;
@@ -208,7 +208,7 @@ export function BotAnalytics() {
                 <Tooltip labelFormatter={b => bucketLabel(String(b), data.range.granularity)} contentStyle={{ borderRadius: 12, borderColor: '#e7e5e4', fontSize: 13 }} />
                 {content.lines.map(c => <Line key={c.key} name={c.name} dataKey={c.key} type="monotone" stroke={c.color} strokeWidth={2} dot={content.series.length === 1} activeDot={{ r: 4 }} {...anim.line} />)}
               </LineChart></ResponsiveContainer>
-            </div> : <div className="flex h-[300px] flex-col items-center justify-center rounded-2xl bg-stone-50/60 p-8 text-center sm:h-[350px]">{all && all.total.requests === 0 ? <><h3 className="font-medium">No crawler traffic reported</h3><p className="mt-2 max-w-md text-sm text-stone-400">Most crawlers don’t run JavaScript, so the tracking script can’t see them. Your website’s server has to report them. If you haven’t set that up, the code is in <button className="text-stone-600 underline underline-offset-2" onClick={() => navigate(`/site/${site.id}/settings`)}>Settings &amp; install → Bot analytics</button>.</p></>
+            </div> : <div className="flex h-[300px] flex-col items-center justify-center rounded-2xl bg-stone-50/60 p-8 text-center sm:h-[350px]">{all && all.total.requests === 0 ? <><h3 className="font-medium">No crawler traffic reported</h3><p className="mt-2 max-w-md text-sm text-stone-400">Most crawlers don’t run JavaScript, so the tracking script can’t see them. Your website’s server has to report them.{shared ? '' : <> If you haven’t set that up, the code is in <button className="text-stone-600 underline underline-offset-2" onClick={() => navigate(`/site/${site.id}/settings`)}>Settings &amp; install → Bot analytics</button>.</>}</p></>
               : <><h3 className="font-medium">No matching requests</h3><p className="mt-2 text-sm text-stone-400">Change the date range or select more crawlers and pages.</p></>}</div>}
           </div>
           <div className="min-w-0 overflow-hidden rounded-2xl border border-stone-200" aria-label={view === 'crawlers' ? 'Crawler list' : 'Requested pages'}>

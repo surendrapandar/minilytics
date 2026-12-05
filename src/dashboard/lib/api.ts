@@ -36,6 +36,7 @@ export interface Site {
   polar_product_ids?: string | null;
   razorpay_webhook_secret?: string | null;
   razorpay_filter_ids?: string | null;
+  share_token?: string | null;
   created_at: number;
   visitors24h?: number;
   online?: number;

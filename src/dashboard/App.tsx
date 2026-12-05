@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, type Me } from './lib/api';
 import { Billing } from './pages/Billing';
-import { Dashboard } from './pages/Dashboard';
+import { Dashboard, SharedDashboard } from './pages/Dashboard';
 import { Landing } from './pages/Landing';
 import { Legal } from './pages/Legal';
 import { Login } from './pages/Login';
@@ -38,6 +38,7 @@ const LEGAL_META = {
 };
 const LEGAL = /^\/(terms|privacy|refund)\/?$/;
 const APP_PAGE = /^\/(account\/?|billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
+const SHARE_PAGE = /^\/share\/([a-z0-9]+)\/?$/;
 
 function setTag(selector: string, create: () => HTMLElement, attr: string, value: string) {
   let el = document.head.querySelector<HTMLElement>(selector);
@@ -87,7 +88,8 @@ export function App() {
   usePageMeta(path);
   const theme = useTheme();
   // The public homepage and legal pages stay light; only the app follows the theme.
-  const dark = theme === 'dark' && !!me && !LEGAL.test(path) && !(me.hosted && !me.loggedIn);
+  const share = SHARE_PAGE.exec(path);
+  const dark = theme === 'dark' && !!me && !LEGAL.test(path) && (!!share || !(me.hosted && !me.loggedIn));
   const known = !!me;
   useEffect(() => {
     // Until we know who is signed in, keep what index.html painted, so a reload doesn't flash light then dark.
@@ -131,6 +133,9 @@ export function App() {
 
   const legal = LEGAL.exec(path);
   if (legal) return <Legal page={legal[1] as 'terms' | 'privacy' | 'refund'} />;
+
+  // Public dashboards open for anyone, signed in or not.
+  if (share) return <SharedDashboard token={share[1]} />;
 
   if (path !== '/' && !APP_PAGE.test(path)) return <NotFound />;
 
