@@ -1,7 +1,7 @@
 import type { Context, Next } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppEnv, Env, Site } from './env';
-import { randomId, signToken, verifyToken } from './lib/crypto';
+import { hashPassword, passwordsMatch, randomId, signToken, verifyPasswordHash, verifyToken } from './lib/crypto';
 
 /**
  * Two modes:
@@ -48,6 +48,38 @@ const SELF_HOSTED_OWNER: User = {
 
 export const AUTH_COOKIE = 'ml_auth';
 const AUTH_DAYS = 30;
+
+/** Login / password-change brute-force limits, shared by both endpoints. */
+export const MAX_FAILURES = 10;
+export const LOCKOUT_MS = 15 * 60_000;
+
+/**
+ * Record a failed auth attempt for an IP and return how many failures that IP has
+ * in the last LOCKOUT_MS. The insert and the count happen in one atomic batch
+ * BEFORE the password is checked: checking first and recording afterwards would
+ * let a burst of parallel guesses all slip under the limit.
+ */
+export async function recordAuthAttempt(db: D1Database, ip: string): Promise<number> {
+  const now = Date.now();
+  const [, , attempts] = await db.batch([
+    db.prepare('DELETE FROM login_failures WHERE ts < ?').bind(now - LOCKOUT_MS),
+    db.prepare('INSERT INTO login_failures (ip, ts) VALUES (?, ?)').bind(ip, now),
+    db.prepare('SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND ts > ?').bind(ip, now - LOCKOUT_MS),
+  ]);
+  return ((attempts.results[0] as { n: number } | undefined)?.n ?? 0);
+}
+
+/** A successful auth clears the IP's failure record, like the login endpoint does. */
+export async function clearAuthFailures(db: D1Database, ip: string): Promise<void> {
+  await db.prepare('DELETE FROM login_failures WHERE ip = ?').bind(ip).run();
+}
+
+/** SESSION_SECRET signs the login cookies and peppers the stored password hash, so a
+ * short one is brute-forceable: password endpoints refuse to run with one. */
+export const MIN_SESSION_SECRET_LENGTH = 32;
+export function isSessionSecretStrong(env: Env): boolean {
+  return (env.SESSION_SECRET ?? '').length >= MIN_SESSION_SECRET_LENGTH;
+}
 const OAUTH_COOKIE = 'ml_oauth';
 const NEXT_COOKIE = 'ml_next';
 
@@ -75,9 +107,11 @@ export function siteOwnerActive(env: Env, site: Site & { owner_email?: string | 
   return isAdminEmail(env, site.owner_email) || planActive(site.owner_plan_status, site.owner_plan_until);
 }
 
-export async function setSession(c: Context<AppEnv>, subject: string) {
+export async function setSession(c: Context<AppEnv>, subject: string, pwdVersion = 0) {
   const expires = Date.now() + AUTH_DAYS * 86_400_000;
-  setCookie(c, AUTH_COOKIE, await signToken(c.env.SESSION_SECRET, `${subject}.${expires}`), {
+  // The password version is baked into the cookie, so changing the dashboard password
+  // (which bumps the version) invalidates every session issued before the change.
+  setCookie(c, AUTH_COOKIE, await signToken(c.env.SESSION_SECRET, `${subject}.${pwdVersion}.${expires}`), {
     httpOnly: true,
     secure: new URL(c.req.url).protocol === 'https:',
     sameSite: 'Lax',
@@ -90,13 +124,72 @@ export function clearSession(c: Context<AppEnv>) {
   deleteCookie(c, AUTH_COOKIE, { path: '/' });
 }
 
+/** Minimum length for a new dashboard password (enforced server-side). */
+export const MIN_PASSWORD_LENGTH = 12;
+
+/** Current dashboard-password version (0 until the password is first changed in the panel). */
+export async function getPasswordVersion(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare("SELECT value FROM auth_settings WHERE key = 'admin_password_version'")
+    .first<{ value: string }>()
+    .catch(() => null);
+  return Number(row?.value ?? 0) || 0;
+}
+
+/** Whether a password set in the panel (D1 hash) exists. */
+export async function hasStoredAdminPassword(db: D1Database): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT value FROM auth_settings WHERE key = 'admin_password_hash'")
+    .first<{ value: string }>()
+    .catch(() => null);
+  return !!row?.value;
+}
+
+/**
+ * Check the dashboard password. A hash set in the panel takes precedence; while none
+ * exists, the ADMIN_PASSWORD Worker Secret is the password. The Secret therefore stays
+ * usable as the initial password — and the password saved in a local password file is
+ * only that initial password: once the password is changed in the panel, the saved
+ * one stops working.
+ */
+export async function verifyAdminPassword(env: Env, password: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT value FROM auth_settings WHERE key = 'admin_password_hash'")
+    .first<{ value: string }>()
+    .catch(() => null);
+  if (row?.value) {
+    if (!env.SESSION_SECRET) return false;
+    return verifyPasswordHash(password, row.value, env.SESSION_SECRET);
+  }
+  if (!env.ADMIN_PASSWORD) return false;
+  return passwordsMatch(password, env.ADMIN_PASSWORD);
+}
+
+/** Store a new panel-set password hash and bump the version, invalidating old sessions. */
+export async function setAdminPassword(db: D1Database, password: string, pepper: string): Promise<number> {
+  const hash = await hashPassword(password, pepper);
+  // The version bump is computed inside the upsert, so two concurrent password
+  // changes cannot read the same version and both write it back.
+  await db.batch([
+    db.prepare("INSERT INTO auth_settings (key, value) VALUES ('admin_password_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(hash),
+    db.prepare("INSERT INTO auth_settings (key, value) VALUES ('admin_password_version', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE((SELECT value FROM auth_settings WHERE key = 'admin_password_version'), '0') AS INTEGER) + 1").bind(),
+  ]);
+  return getPasswordVersion(db);
+}
+
 export async function currentUser(c: Context<AppEnv>): Promise<User | null> {
   if (!c.env.SESSION_SECRET) return null;
   const value = await verifyToken(c.env.SESSION_SECRET, getCookie(c, AUTH_COOKIE));
   if (!value) return null;
   const parts = value.split('.');
+  if (parts.length < 2) return null;
   if (Number(parts[parts.length - 1]) <= Date.now()) return null;
-  return userFromSubject(c.env, parts[0]);
+  const subject = parts[0];
+  if (subject === 'admin' && !isHosted(c.env)) {
+    // Sessions issued before a password change carry the old version (or none).
+    const tokenVersion = parts.length >= 3 ? Number(parts[1]) : 0;
+    if (tokenVersion !== (await getPasswordVersion(c.env.DB))) return null;
+  }
+  return userFromSubject(c.env, subject);
 }
 
 /** The subject a session or API token acts as: "admin" (self-hosted password) or "u:<userId>" (hosted Google). */

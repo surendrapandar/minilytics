@@ -3,7 +3,7 @@ import { cors } from 'hono/cors';
 import { bodyLimit } from 'hono/body-limit';
 import { handleEvent } from './collect';
 import { forgetSite, type AppEnv, type Site } from './env';
-import { clearSession, currentUser, googleCallback, googleStart, isHosted, requireUser, setSession, siteAccessSql } from './auth';
+import { clearAuthFailures, clearSession, currentUser, getPasswordVersion, googleCallback, googleStart, hasStoredAdminPassword, isHosted, isSessionSecretStrong, MAX_FAILURES, MIN_PASSWORD_LENGTH, recordAuthAttempt, requireUser, setAdminPassword, setSession, siteAccessSql, verifyAdminPassword } from './auth';
 import { billingWebhook, checkout, planInfo } from './billing';
 import { passwordsMatch, randomId } from './lib/crypto';
 import { handleDodoWebhook, handleGoalApi, handlePaymentApi, handleStripeWebhook, learnDodoProducts, rematchPayments } from './payments';
@@ -26,8 +26,6 @@ import { cleanName, displayName, NAME_MAX, setDisplayName } from './profile';
 import { newShareToken, shareRoutes } from './share';
 
 const app = new Hono<AppEnv>();
-const MAX_FAILURES = 10;
-const LOCKOUT_MS = 15 * 60_000;
 
 // Basic hardening for everything the Worker answers (API and app pages). Static files get the same
 // headers from public/_headers. The tracking script and endpoint stay embeddable on customers' sites.
@@ -99,29 +97,68 @@ app.delete('/api/tokens/:id', revokeGrant);
 
 app.post('/api/auth/login', async (c) => {
   if (isHosted(c.env)) return c.json({ error: 'Use "Continue with Google".' }, 400);
-  if (!c.env.ADMIN_PASSWORD || !c.env.SESSION_SECRET) {
+  // Either the ADMIN_PASSWORD Secret or a password set in the panel must exist; the
+  // panel-set one (D1 hash) takes precedence once it does.
+  if ((!c.env.ADMIN_PASSWORD && !(await hasStoredAdminPassword(c.env.DB))) || !c.env.SESSION_SECRET) {
     return c.json({ error: 'Set ADMIN_PASSWORD and SESSION_SECRET (see README).' }, 500);
   }
+  // A short SESSION_SECRET only blocks changing the password (its hash is peppered with it), never signing in:
+  // refusing logins would lock existing installs out of their own dashboard after an update.
   // Lock an IP out after too many wrong passwords, so a public dashboard can't be brute-forced.
-  // The attempt is recorded and counted in one atomic batch BEFORE the password is checked: checking first
-  // and recording afterwards would let a burst of parallel guesses all slip under the limit.
+  // The attempt is recorded and counted in one atomic batch BEFORE the password is checked.
   const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
-  const now = Date.now();
-  const [, , attempts] = await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM login_failures WHERE ts < ?').bind(now - LOCKOUT_MS),
-    c.env.DB.prepare('INSERT INTO login_failures (ip, ts) VALUES (?, ?)').bind(ip, now),
-    c.env.DB.prepare('SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND ts > ?').bind(ip, now - LOCKOUT_MS),
-  ]);
-  if (((attempts.results[0] as { n: number } | undefined)?.n ?? 0) > MAX_FAILURES) {
+  if ((await recordAuthAttempt(c.env.DB, ip)) > MAX_FAILURES) {
     return c.json({ error: 'Too many wrong attempts. Try again in 15 minutes.' }, 429);
   }
   const { password } = await c.req.json<{ password?: string }>().catch(() => ({ password: undefined }));
-  if (!password || !(await passwordsMatch(password, c.env.ADMIN_PASSWORD))) {
+  if (!password || !(await verifyAdminPassword(c.env, password))) {
     await new Promise((r) => setTimeout(r, 500));
     return c.json({ error: 'Wrong password' }, 401);
   }
-  await c.env.DB.prepare('DELETE FROM login_failures WHERE ip = ?').bind(ip).run();
-  await setSession(c, 'admin');
+  await clearAuthFailures(c.env.DB, ip);
+  await setSession(c, 'admin', await getPasswordVersion(c.env.DB));
+  return c.json({ ok: true });
+});
+
+/**
+ * Change the dashboard password from inside the panel (self-hosted only).
+ * The ADMIN_PASSWORD Worker Secret cannot be rewritten by the Worker, so the new
+ * password is stored as a SESSION_SECRET-peppered HMAC-SHA256 hash in D1 (see
+ * crypto.ts for why a slow KDF cannot run on Workers Free) and takes over from the Secret;
+ * the password saved in a local password file is only the initial one and stops
+ * working after this. Bumping the password version invalidates every existing
+ * session, including the one making this call, so the caller must sign in again.
+ */
+app.post('/api/auth/change-password', async (c) => {
+  if (isHosted(c.env)) return c.json({ error: 'Password change is only available in self-hosted mode.' }, 400);
+  const user = await currentUser(c);
+  if (!user || !user.admin) return c.json({ error: 'unauthorized' }, 401);
+  if (!isSessionSecretStrong(c.env)) {
+    return c.json({ error: 'SESSION_SECRET must be at least 32 characters long (see README).' }, 500);
+  }
+  const body = await c.req
+    .json<{ currentPassword?: string; newPassword?: string; confirmPassword?: string }>()
+    .catch(() => ({}) as { currentPassword?: string; newPassword?: string; confirmPassword?: string });
+  const { currentPassword, newPassword, confirmPassword } = body;
+  if (!currentPassword || !newPassword) return c.json({ error: 'Current and new passwords are required.' }, 400);
+  if (newPassword.length < MIN_PASSWORD_LENGTH) return c.json({ error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.` }, 400);
+  if (confirmPassword !== undefined && confirmPassword !== newPassword) return c.json({ error: 'New passwords do not match.' }, 400);
+  // Same brute-force protection as login: record the attempt first, lock the IP out
+  // past MAX_FAILURES, and slow wrong guesses down, so a stolen session cannot be
+  // used to guess the current password at full speed.
+  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  if ((await recordAuthAttempt(c.env.DB, ip)) > MAX_FAILURES) {
+    return c.json({ error: 'Too many wrong attempts. Try again in 15 minutes.' }, 429);
+  }
+  if (!(await verifyAdminPassword(c.env, currentPassword))) {
+    await new Promise((r) => setTimeout(r, 500));
+    return c.json({ error: 'Current password is incorrect.' }, 401);
+  }
+  if (await passwordsMatch(newPassword, currentPassword)) return c.json({ error: 'New password must be different from the current password.' }, 400);
+  if (!c.env.SESSION_SECRET) return c.json({ error: 'Set SESSION_SECRET (see README).' }, 500);
+  await setAdminPassword(c.env.DB, newPassword, c.env.SESSION_SECRET);
+  await clearAuthFailures(c.env.DB, ip);
+  clearSession(c);
   return c.json({ ok: true });
 });
 
