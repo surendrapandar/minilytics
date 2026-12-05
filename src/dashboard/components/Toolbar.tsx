@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { RefreshButton } from './RefreshButton';
+import { Glyph } from './Glyph';
 import { navigate } from '../App';
 import type { Overview, Query, Site } from '../lib/api';
 import { ThemeToggle } from './ThemeToggle';
@@ -53,7 +55,7 @@ export function Dropdown({ button, children, align = 'left', className = '' }: {
         {button}
       </div>
       {open && (
-        <div className={`card absolute top-full z-40 mt-2 min-w-[200px] overflow-hidden p-1 ${align === 'right' ? 'right-0' : 'left-0'}`}>
+        <div className={`card absolute top-full z-40 mt-2 min-w-[200px] overflow-hidden rounded-xl p-1 ${align === 'right' ? 'right-0' : 'left-0'}`}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -149,10 +151,10 @@ export function Toolbar({
             ))}
             <div className="my-1 border-t border-zinc-100" />
             <button className={itemCls(false)} onClick={() => navigate(`/site/${site.id}/settings`)}>
-              ⚙️ Site settings & install
+              <Glyph name="sliders" size={15} className="text-zinc-400" /> Site settings & install
             </button>
             <button className={itemCls(false)} onClick={() => navigate('/')}>
-              ＋ All websites
+              <Glyph name="grid" size={15} className="text-zinc-400" /> All websites
             </button>
           </>
         )}
@@ -243,12 +245,7 @@ export function Toolbar({
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live
       </button>
 
-      <button className={`btn h-9 w-9 px-0 text-zinc-600 ${secondary}`} onClick={onRefresh} aria-label="Refresh">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>
-          <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
-          <path d="M21 3v5h-5" />
-        </svg>
-      </button>
+      <RefreshButton className={`btn h-9 w-9 px-0 text-zinc-600 ${secondary}`} onClick={onRefresh} loading={loading} />
 
       <ThemeToggle className={`btn h-9 w-9 px-0 text-zinc-600 ${secondary}`} />
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { Glyph } from './Glyph';
 
 export function Modal({
   open,
@@ -26,17 +27,28 @@ export function Modal({
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-zinc-950/30 p-4 dark:bg-black/60 backdrop-blur-[2px] sm:p-10" onMouseDown={onClose}>
-      <div className={`card w-full ${width} p-0`} onMouseDown={(e) => e.stopPropagation()}>
+    // Always centred; a tall modal keeps its header in view and scrolls its body instead of running off the screen.
+    <div className="ml-fade fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/30 p-3 backdrop-blur-sm dark:bg-black/60 sm:p-6" onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={`ml-pop card flex max-h-full w-full ${width} flex-col overflow-hidden p-0 shadow-2xl`}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         {title && (
-          <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4">
-            <div className="text-lg font-semibold">{title}</div>
-            <button className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700" onClick={onClose} aria-label="Close">
-              ✕
+          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-stone-100 py-3.5 pl-5 pr-3.5 sm:pl-6">
+            <div className="min-w-0 truncate text-base font-semibold">{title}</div>
+            <button
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-700"
+              onClick={onClose}
+              aria-label="Close"
+              title="Close (Esc)"
+            >
+              <Glyph name="x" />
             </button>
           </div>
         )}
-        <div className="p-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6">{children}</div>
       </div>
     </div>
   );

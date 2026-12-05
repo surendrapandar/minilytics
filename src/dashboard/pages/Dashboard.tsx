@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DashboardSkeleton } from '../components/Skeleton';
+import { Glyph } from '../components/Glyph';
 import { BotAnalytics } from '../components/BotAnalytics';
 import { navigate } from '../App';
 import { GoalsPanel } from '../components/GoalsPanel';
@@ -99,6 +101,7 @@ export function Dashboard({ siteId }: { siteId: string }) {
     };
   }, [site, q, reloadKey, overview?.decimals, addFilter]);
 
+  if (!sites) return <DashboardSkeleton />;
   if (sites && !site) {
     return (
       <div className="p-10 text-center">
@@ -138,8 +141,8 @@ export function Dashboard({ siteId }: { siteId: string }) {
                 <span key={k} className="flex items-center gap-2 rounded-xl border border-stone-200 bg-surface py-1 pl-3 pr-1 text-sm shadow-card">
                   <span className="text-stone-500">{FILTER_LABELS[k]?.label ?? k} is</span>
                   <span className="flex items-center gap-1.5 font-medium">{renderLabel(FILTER_LABELS[k]?.dim ?? k, { label: v || null })}</span>
-                  <button className="rounded-lg px-1.5 text-stone-400 hover:bg-stone-100 hover:text-ink" onClick={() => removeFilter(k)} aria-label="Remove filter">
-                    ✕
+                  <button className="flex h-6 w-6 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-ink" onClick={() => removeFilter(k)} aria-label="Remove filter">
+                    <Glyph name="x" size={14} />
                   </button>
                 </span>
               ))}
@@ -150,9 +153,10 @@ export function Dashboard({ siteId }: { siteId: string }) {
           )}
         </div>
 
-        <div className="mt-5">
+        <div className="mt-6">
           <OverviewCard
             data={overview}
+            loading={loading}
             onLive={() => setLive(true)}
             compare={compare}
             setCompare={setCompare}
@@ -160,7 +164,7 @@ export function Dashboard({ siteId }: { siteId: string }) {
           />
         </div>
 
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Panel
             tabs={[
               { label: 'Channel', dim: 'channel', filter: 'channel' },
@@ -193,7 +197,7 @@ export function Dashboard({ siteId }: { siteId: string }) {
           />
         </div>
 
-        <div className="mt-5">
+        <div className="mt-6">
           <GoalsPanel totalVisitors={overview?.current.visitors ?? 0} />
         </div>
 

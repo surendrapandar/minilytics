@@ -1,11 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { RowsSkeleton } from './Skeleton';
 import { usePref } from '../lib/prefs';
 import { qs, type BreakdownRow } from '../lib/api';
 import { useDash } from '../lib/context';
 import { countryName, fmtNumber, fmtPct } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { BrowserIcon, ChannelIcon, DeviceIcon, Favicon, Flag, OSIcon, SourceIcon } from './Icons';
+import { Glyph } from './Glyph';
 import { Modal } from './Modal';
+
+// On a phone, focusing the search would pull up the keyboard over the list the modal just opened.
+const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
 export interface TabDef {
   label: string;
@@ -102,34 +107,41 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
   const hasRevenue = rows.some((r) => r.revenue > 0);
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {shown.map((r, i) => {
         const vw = (r.visitors / maxV) * (hasRevenue ? 62 : 100);
         const rw = hasRevenue ? (Math.max(0, r.revenue) / maxR) * 38 : 0;
         return (
           <div
             key={`${r.label}-${i}`}
-            className={`group relative flex h-9 items-center rounded-lg transition-colors ${tab.filter ? 'cursor-pointer' : ''}`}
+            className={`group relative flex h-10 items-center rounded-xl transition-colors hover:bg-zinc-100/60 ${tab.filter ? 'cursor-pointer' : ''}`}
             onClick={() => onPick?.(r)}
           >
-            <div className="absolute inset-0 flex">
-              <div className="rounded-l-lg bg-indigo-50/70 transition-all group-hover:bg-indigo-100/70" style={{ width: `${vw}%`, minWidth: r.visitors ? 4 : 0 }} />
-              {rw > 0 && <div className="rounded-r-lg bg-emerald-50 transition-all group-hover:bg-emerald-100/70" style={{ width: `${rw}%` }} />}
+            {/* The bar grows from the left on first show, one row after the other. */}
+            <div className="ml-bar-grow absolute inset-0 flex" style={{ animationDelay: `${i * 35}ms` }}>
+              <div className="rounded-l-xl bg-indigo-50/70 transition-all group-hover:bg-indigo-100/70" style={{ width: `${vw}%`, minWidth: r.visitors ? 4 : 0 }} />
+              {rw > 0 && <div className="rounded-r-xl bg-emerald-50 transition-all group-hover:bg-emerald-100/70" style={{ width: `${rw}%` }} />}
             </div>
-            <div className="absolute inset-0 hidden rounded-lg ring-1 ring-zinc-300/80 group-hover:block" />
-            <div className="relative flex min-w-0 flex-1 items-center gap-2.5 px-3 text-xs font-medium text-zinc-800">{renderLabel(dim, r)}</div>
-            <div className="relative flex shrink-0 items-center gap-3 pr-3 text-xs font-semibold text-zinc-900">
+            <div className="relative flex min-w-0 flex-1 items-center gap-2.5 px-3 text-[0.8125rem] font-medium text-zinc-800">{renderLabel(dim, r)}</div>
+            <div className="relative flex shrink-0 items-center gap-3 pr-3 text-[0.8125rem] font-semibold tabular-nums text-zinc-900">
               {r.revenue !== 0 && <span className="hidden text-xs font-medium text-emerald-600 group-hover:inline">{money(r.revenue)}</span>}
               {sort === 'revenue' ? money(r.revenue, true) : fmtNumber(r.visitors)}
+              {tab.filter && (
+                // Slides in on hover: the row filters the dashboard when clicked.
+                <span className="-ml-3 flex w-0 shrink-0 justify-end overflow-hidden text-zinc-400 opacity-0 transition-all duration-200 group-hover:ml-0 group-hover:w-3.5 group-hover:opacity-100" aria-hidden>
+                  <Glyph name="arrowRight" size={14} className="shrink-0" />
+                </span>
+              )}
             </div>
-            <div className="pointer-events-none absolute left-1/2 top-full z-30 mt-1 hidden w-60 -translate-x-1/2 keep-light rounded-lg bg-zinc-950 px-3 py-2 text-xs text-white shadow-xl group-hover:block border border-zinc-800">
+            {/* Details card: waits a beat so it doesn't flash while the pointer just passes over the list. */}
+            <div className="pointer-events-none invisible absolute left-1/2 top-full z-30 mt-1 w-60 -translate-x-1/2 translate-y-1 keep-light rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white opacity-0 shadow-xl transition-[opacity,transform,visibility] duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-hover:delay-300">
               <div className="mb-1 truncate font-medium text-zinc-100">{r.label ?? '(none)'}</div>
               <div className="flex justify-between"><span className="text-zinc-400">Visitors</span>{fmtNumber(r.visitors)}</div>
               {r.pageviews !== undefined && dim === 'page' && <div className="flex justify-between"><span className="text-zinc-400">Pageviews</span>{fmtNumber(r.pageviews)}</div>}
               <div className="flex justify-between"><span className="text-zinc-400">Revenue</span>{money(r.revenue)}</div>
               <div className="flex justify-between"><span className="text-zinc-400">Customers</span>{r.customers}</div>
               <div className="flex justify-between"><span className="text-zinc-400">Conversion</span>{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</div>
-              {tab.filter && <div className="mt-1 text-zinc-400 text-[10px]">Click to filter</div>}
+              {tab.filter && <div className="mt-1 text-zinc-400 text-[0.625rem]">Click to filter</div>}
             </div>
           </div>
         );
@@ -157,8 +169,8 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
   const filtered = (data ?? []).filter((r) => !search || (r.label ?? '').toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="card flex min-w-0 flex-col p-4 lg:min-h-[540px] border border-zinc-200/80 shadow-sm">
-      <div className="flex items-center justify-between gap-2 pb-3">
+    <div className="card flex min-w-0 flex-col p-4 shadow-none sm:p-5 lg:min-h-[37.5rem]">
+      <div className="flex items-center justify-between gap-2 pb-4">
         <div className="tabs min-w-0 overflow-x-auto">
           {tabs.map((t) => (
             <button key={t.dim} className={`tab whitespace-nowrap ${t.dim === active ? 'tab-active' : ''}`} onClick={() => setActive(t.dim)}>
@@ -172,21 +184,22 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
           title="Sort by visitors or revenue"
         >
           <span>{sort === 'visitors' ? 'Visitors' : 'Revenue'}</span>
-          <span className="text-zinc-400">↕</span>
+          <Glyph name="arrowUpDown" size={13} className="text-zinc-400" />
         </button>
       </div>
-      <div className={`flex-1 ${loading && !data ? 'animate-pulse' : ''}`}>
+      <div className={`flex-1 transition-opacity duration-300 ${loading && data ? 'opacity-50' : ''}`}>
         {error && <p className="p-3 text-xs text-red-600">{error}</p>}
+        {!data && !error && <RowsSkeleton rows={7} />}
         {data && data.length === 0 && <p className="p-6 text-center text-xs text-zinc-400">No data for this period</p>}
         {data && <Bars rows={data} dim={active} tab={tab} sort={sort} limit={10} onPick={pick} />}
       </div>
       {data && data.length > 10 && (
-        <button className="mx-auto mt-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-800 transition-colors" onClick={() => setDetails(true)}>
+        <button className="mx-auto mt-4 flex items-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-800 transition-colors" onClick={() => setDetails(true)}>
           Show all ({data.length}) →
         </button>
       )}
       <Modal open={details} onClose={() => setDetails(false)} title={tab.label} width="max-w-3xl">
-        <input className="input mb-4" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+        <input className="input mb-4" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus={!TOUCH} />
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>

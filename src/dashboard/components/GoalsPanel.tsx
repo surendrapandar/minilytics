@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { RowsSkeleton } from './Skeleton';
+import { Glyph } from './Glyph';
 import { usePref } from '../lib/prefs';
 import { api, qs, type BreakdownRow } from '../lib/api';
 import { displayName } from '../../shared/names';
@@ -13,8 +15,8 @@ export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
   const [tab, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
   const [search, setSearch] = useState('');
   return (
-    <div className="card p-4 border border-zinc-200/80 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+    <div className="card p-5 shadow-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         <div className="tabs">
           {(['goal', 'funnel', 'user', 'journey'] as const).map((t) => (
             <button key={t} className={`tab capitalize ${tab === t ? 'tab-active' : ''}`} onClick={() => setTab(t)}>
@@ -37,7 +39,7 @@ export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
 function Goals({ totalVisitors }: { totalVisitors: number }) {
   const { site, q, reloadKey, money, addFilter } = useDash();
   const { data } = useApi<BreakdownRow[]>(`/api/sites/${site.id}/breakdown?${qs(q, { dim: 'goal' })}`, reloadKey);
-  if (!data) return <div className="h-40 animate-pulse" />;
+  if (!data) return <RowsSkeleton rows={5} />;
   if (!data.length)
     return (
       <div className="p-8 text-center text-sm text-stone-500">
@@ -59,7 +61,7 @@ function Goals({ totalVisitors }: { totalVisitors: number }) {
       <tbody>
         {data.map((g) => (
           <tr key={g.label} className="cursor-pointer border-t border-stone-100 hover:bg-stone-50" onClick={() => addFilter('goal', g.label ?? '')} title="Filter by visitors who completed this goal">
-            <td className="px-3 py-2.5 font-medium">🎯 {g.label}</td>
+            <td className="px-3 py-2.5 font-medium"><span className="flex items-center gap-2"><Glyph name="target" size={15} className="text-zinc-400" />{g.label}</span></td>
             <td className="py-2.5 text-right">{fmtNumber(g.visitors)}</td>
             <td className="py-2.5 text-right">{fmtNumber(g.pageviews ?? 0)}</td>
             <td className="py-2.5 text-right">{totalVisitors ? fmtPct(g.visitors / totalVisitors, 1) : '—'}</td>
@@ -89,7 +91,7 @@ function Funnels() {
     reloadKey + version,
   );
 
-  if (!funnels) return <div className="h-40 animate-pulse" />;
+  if (!funnels) return <RowsSkeleton rows={5} />;
   if (creating || !funnels.length)
     return (
       <FunnelForm
@@ -140,8 +142,7 @@ function Funnels() {
                 <div className="w-full rounded-xl bg-visitors/70 transition-all" style={{ height: `${Math.max(pct * 100, 2)}%` }} />
               </div>
               <div className="mt-2 truncate text-sm font-medium" title={s.value}>
-                {i + 1}. {s.type === 'goal' ? '🎯 ' : ''}
-                {s.value}
+                <span className="text-zinc-400">{i + 1}.</span> {s.type === 'goal' && <Glyph name="target" size={13} className="-mt-0.5 inline text-zinc-400" />} {s.value}
               </div>
               <div className="text-sm text-stone-600">
                 {fmtNumber(s.visitors)} visitors · {fmtPct(pct)}
@@ -188,8 +189,8 @@ function FunnelForm({ onDone, canCancel }: { onDone: (id?: string) => void; canC
             <option value="goal">Goal</option>
           </select>
           <input className="input" value={s.value} onChange={(e) => set(i, { value: e.target.value })} placeholder={s.type === 'page' ? '/pricing' : 'signup'} />
-          <button type="button" className="btn px-3" onClick={() => setSteps((x) => x.filter((_, j) => j !== i))} disabled={steps.length <= 2}>
-            ✕
+          <button type="button" className="btn w-9 shrink-0 px-0" onClick={() => setSteps((x) => x.filter((_, j) => j !== i))} disabled={steps.length <= 2} aria-label="Remove step">
+            <Glyph name="x" size={15} />
           </button>
         </div>
       ))}
@@ -269,7 +270,7 @@ function Journey({ search }: { search: string }) {
   const [rematch, setRematch] = useState<string | null>(null);
   const [reasons, setReasons] = useState<{ id: string; name: string | null; matched: boolean; reason: string | null }[]>([]);
   const { data } = useApi<any[]>(`/api/sites/${site.id}/customers?${qs(q)}`, reloadKey + version);
-  if (!data) return <div className="h-40 animate-pulse" />;
+  if (!data) return <RowsSkeleton rows={5} />;
   if (!data.length)
     return <div className="p-8 text-center text-sm text-stone-500">No payments in this period. Connect Dodo Payments or Stripe in site settings to see who paid and where they came from.</div>;
   const unmatched = data.filter((r) => !r.visitor_id).length;
@@ -310,7 +311,7 @@ function Journey({ search }: { search: string }) {
           )}
         </div>
       )}
-      <table className="w-full min-w-[760px] text-[15px]">
+      <table className="w-full min-w-[760px] text-[0.9375rem]">
         <thead>
           <tr className="text-left text-sm text-stone-500">
             <th className="px-3 pb-3 font-medium">Visitor</th>
@@ -341,7 +342,7 @@ function Journey({ search }: { search: string }) {
                     os={r.os}
                     browser={r.browser}
                     badge={
-                      <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">
+                      <span className="rounded-full bg-revenueSoft/60 px-2 py-0.5 text-[0.6875rem] font-medium text-revenue">
                         {r.renewal ? 'Returning' : 'Customer'}
                       </span>
                     }
@@ -393,11 +394,11 @@ function Users({ search }: { search: string }) {
   const { site, q, reloadKey, money, openVisitor } = useDash();
   const [all, setAll] = useState(false);
   const { data } = useApi<any[]>(`/api/sites/${site.id}/visitors?${qs(q)}`, reloadKey);
-  if (!data) return <div className="h-40 animate-pulse" />;
+  if (!data) return <RowsSkeleton rows={5} />;
   if (!data.length) return <div className="p-8 text-center text-sm text-stone-500">No visitors in this period.</div>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] text-[15px]">
+      <table className="w-full min-w-[760px] text-[0.9375rem]">
         <thead>
           <tr className="text-left text-sm text-stone-500">
             <th className="px-3 pb-3 font-medium">Visitor</th>
@@ -425,7 +426,7 @@ function Users({ search }: { search: string }) {
                     device={r.device}
                     os={r.os}
                     browser={r.browser}
-                    badge={r.spent > 0 ? <span className="rounded-md border border-revenue/30 bg-revenueSoft/50 px-1.5 py-0.5 text-xs text-revenue">Customer</span> : null}
+                    badge={r.spent > 0 ? <span className="rounded-full bg-revenueSoft/60 px-2 py-0.5 text-[0.6875rem] font-medium text-revenue">Customer</span> : null}
                   />
                 </td>
                 <td className="py-3">

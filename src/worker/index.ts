@@ -11,7 +11,7 @@ import { rememberOwnerDevice } from './owner';
 import { mcpOther, mcpPost } from './mcp';
 import { authorizePage, authorizeSubmit, authServerMetadata, protectedResourceMetadata, registerClient, revoke, token } from './oauth';
 import { createPersonalToken, listTokens, revokeGrant } from './tokens';
-import { convertForeignPayments } from './fx';
+import { convertForeignPayments, getRate } from './fx';
 import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 import { handleClearDatafastImport, handleImportBatch } from './importer';
 import { handlePolarImport, handlePolarWebhook } from './polar';
@@ -21,6 +21,7 @@ import { parseDay } from './lib/time';
 
 import { collectBot, botStats, MAX_BODY as BOT_MAX_BODY } from './bots';
 import { flushPushAfter, pushRoutes } from './push';
+import { cleanName, displayName, NAME_MAX, setDisplayName } from './profile';
 
 const app = new Hono<AppEnv>();
 const MAX_FAILURES = 10;
@@ -132,7 +133,18 @@ app.post('/api/auth/logout', (c) => {
 app.get('/api/auth/me', async (c) => {
   const user = await currentUser(c);
   if (user) c.executionCtx.waitUntil(rememberOwnerDevice(c, user).catch(() => {}));
-  return c.json({ loggedIn: !!user, hosted: isHosted(c.env), user });
+  // The name chosen on the account page, kept apart from the Google name; read here only, not on every request.
+  const named = user && { ...user, displayName: await displayName(c.env.DB, user.id) };
+  return c.json({ loggedIn: !!user, hosted: isHosted(c.env), user: named });
+});
+
+// The account page: the name the dashboard addresses the owner by. null or "" clears it.
+app.put('/api/account/profile', requireUser, async (c) => {
+  const body = await c.req.json<{ name?: unknown }>().catch(() => null);
+  const name = cleanName(body?.name);
+  if (name === undefined) return c.json({ error: `Give a name of at most ${NAME_MAX} characters` }, 400);
+  await setDisplayName(c.env.DB, c.get('user').id, name);
+  return c.json({ name });
 });
 
 // ---------- billing (hosted mode)
@@ -210,7 +222,17 @@ app.use('/api/sites-overview', requireUser);
 app.get('/api/sites-overview', async (c) => {
   const access = siteAccessSql(c.env, c.get('user'));
   const rows = await c.env.DB.prepare(`SELECT s.id FROM sites s WHERE ${access.sql}`).bind(...access.params).all<{ id: string }>();
-  return c.json(await sparklines(c.env.DB, rows.results.map((r) => r.id), c.req.query('period') ?? '30d'));
+  // prev=0: the page's automatic refresh, which keeps the previous-period change it already shows.
+  return c.json(await sparklines(c.env.DB, rows.results.map((r) => r.id), c.req.query('period') ?? '30d', Date.now(), c.req.query('prev') !== '0'));
+});
+
+// Today's rate between two currencies, so the all-websites view can add revenue from sites in different currencies.
+app.use('/api/fx', requireUser);
+app.get('/api/fx', async (c) => {
+  const from = (c.req.query('from') ?? '').toUpperCase();
+  const to = (c.req.query('to') ?? '').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return c.json({ error: 'Give from and to as currency codes' }, 400);
+  return c.json({ rate: await getRate(c.env.DB, from, to, Date.now()) });
 });
 
 app.post('/api/sites', async (c) => {
@@ -438,7 +460,7 @@ app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // Static files are served before the Worker runs. What reaches here is a client-side route, or a page that doesn't exist.
 const PUBLIC_PAGES = /^\/(terms|privacy|refund)\/?$/;
-const APP_PAGES = /^\/(billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
+const APP_PAGES = /^\/(account\/?|billing(\/.*)?|site\/[\w-]+(\/settings)?\/?)$/;
 
 app.all('*', async (c) => {
   const path = new URL(c.req.url).pathname;

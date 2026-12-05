@@ -65,11 +65,22 @@
         document.head.appendChild(ml);
       }
     </script>
+    <script>
+      // Paint dark at once if the app was dark last time (App.tsx records it), instead of light until the
+      // session is known. Visitors who never signed in have no record and keep the light homepage.
+      try { if (localStorage.getItem('ml_dark') === '1') document.documentElement.classList.add('dark'); } catch (e) {}
+    </script>
+    <style>html.dark { background: #09090b; }</style>
   </head>
   <body>
-    <!-- Shown to crawlers and before JS runs; React replaces it on first render. -->
+    <!-- For crawlers and browsers without JS; React replaces it on first render. People only see it if the app
+         hasn't started after 1.5s, so a normal load doesn't flash the homepage text. -->
+    <style>
+      @keyframes ml-boot-show { to { opacity: 1; } }
+      .ml-boot { opacity: 0; animation: ml-boot-show 0.3s ease-out 1.5s forwards; }
+    </style>
     <div id="root">
-      <main style="max-width: 42rem; margin: 4rem auto; padding: 0 1rem; text-align: center; font-family: system-ui, sans-serif; color: #1c1917">
+      <main class="ml-boot" style="max-width: 42rem; margin: 4rem auto; padding: 0 1rem; text-align: center; font-family: system-ui, sans-serif; color: #1c1917">
         <h1>See which tweet, post or AI chat made you money.</h1>
         <p>Minilytics is revenue-first web analytics for indie makers. It follows every visitor from the first click to the payment, so you know exactly what to post more of.</p>
       </main>

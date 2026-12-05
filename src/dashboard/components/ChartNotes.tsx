@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Glyph, type GlyphName } from './Glyph';
 import { iconForUrl, NOTE_ICONS } from '../../shared/noteIcons';
 import { api, type ChartNote } from '../lib/api';
 import { useDash } from '../lib/context';
@@ -6,12 +7,16 @@ import { dayInTz, fmtDateTime } from '../lib/format';
 import { Favicon } from './Icons';
 import { Modal } from './Modal';
 
+// Line icons for the notes that have no favicon (the shared list keeps emoji for the AI connector).
+const NOTE_GLYPHS: Record<string, GlyphName> = { note: 'pencil', launch: 'rocket', release: 'box', email: 'mail' };
+
 export function NoteIcon({ icon, size = 16 }: { icon: string | null; size?: number }) {
-  const i = (icon && Object.hasOwn(NOTE_ICONS, icon) ? NOTE_ICONS[icon] : null) ?? NOTE_ICONS.note;
+  const key = icon && Object.hasOwn(NOTE_ICONS, icon) ? icon : 'note';
+  const i = NOTE_ICONS[key];
   if (i.domain) return <Favicon domain={i.domain} size={size} />;
   return (
-    <span className="inline-flex shrink-0 items-center justify-center leading-none" style={{ width: size, height: size, fontSize: size * 0.85 }}>
-      {i.emoji}
+    <span className="inline-flex shrink-0 items-center justify-center text-zinc-600" style={{ width: size, height: size }}>
+      <Glyph name={NOTE_GLYPHS[key] ?? 'pencil'} size={Math.round(size * 0.9)} />
     </span>
   );
 }
