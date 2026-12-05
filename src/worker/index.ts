@@ -15,6 +15,7 @@ import { convertForeignPayments, getRate } from './fx';
 import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 import { handleClearDatafastImport, handleImportBatch } from './importer';
 import { handlePolarImport, handlePolarWebhook } from './polar';
+import { handleRazorpayWebhook } from './razorpay';
 import { polarId } from '../shared/polar';
 import { NOTE_ICONS } from '../shared/noteIcons';
 import { parseDay } from './lib/time';
@@ -53,6 +54,7 @@ app.use('/api/v1/payments', flushPushAfter);
 app.post('/api/webhooks/dodo/:siteId', handleDodoWebhook);
 app.post('/api/webhooks/stripe/:siteId', handleStripeWebhook);
 app.post('/api/webhooks/polar/:siteId', handlePolarWebhook);
+app.post('/api/webhooks/razorpay/:siteId', handleRazorpayWebhook);
 app.post('/api/v1/payments', handlePaymentApi);
 app.post('/api/v1/goals', handleGoalApi);
 app.post('/api/v1/bots', bodyLimit({ maxSize: BOT_MAX_BODY, onError: c => c.json({ error: 'Payload too large' }, 413) }), collectBot);
@@ -194,6 +196,7 @@ const publicSite = (s: Site) => ({
   dodo_webhook_secret: mask(s.dodo_webhook_secret),
   stripe_webhook_secret: mask(s.stripe_webhook_secret),
   polar_webhook_secret: mask(s.polar_webhook_secret),
+  razorpay_webhook_secret: mask(s.razorpay_webhook_secret),
 });
 
 app.get('/api/sites', async (c) => {
@@ -294,13 +297,26 @@ app.patch('/api/sites/:id', async (c) => {
     if (ids.some((id) => !id)) return c.json({ error: 'Enter Polar product IDs as UUIDs, separated by commas or spaces' }, 400);
     next.polar_product_ids = [...new Set(ids)].join(',') || null;
   }
+  if (typeof b.razorpay_webhook_secret === 'string' && !b.razorpay_webhook_secret.includes('•')) {
+    const secret = b.razorpay_webhook_secret.trim();
+    if (secret.length > 256 || /\s/.test(secret)) return c.json({ error: 'Enter a valid Razorpay webhook secret' }, 400);
+    next.razorpay_webhook_secret = secret || null;
+  }
+  if (typeof b.razorpay_filter_ids === 'string') {
+    const ids = b.razorpay_filter_ids.split(/[\s,]+/).filter(Boolean);
+    if (ids.some((id) => !/^(plink|plan)_\w{4,64}$/.test(id))) {
+      return c.json({ error: 'Enter Razorpay payment link (plink_…) or plan (plan_…) IDs, separated by commas or spaces' }, 400);
+    }
+    next.razorpay_filter_ids = [...new Set(ids)].join(',') || null;
+  }
   if (typeof b.dodo_product_ids === 'string') {
     const ids = b.dodo_product_ids.split(/[\s,]+/).filter((x) => /^pdt_[\w-]+$/.test(x));
     next.dodo_product_ids = ids.join(',') || null;
   }
   await c.env.DB.prepare(
     `UPDATE sites SET name = ?, domain = ?, timezone = ?, currency = ?, dodo_webhook_secret = ?,
-     dodo_product_ids = ?, stripe_webhook_secret = ?, polar_webhook_secret = ?, polar_product_ids = ? WHERE id = ?`,
+     dodo_product_ids = ?, stripe_webhook_secret = ?, polar_webhook_secret = ?, polar_product_ids = ?,
+     razorpay_webhook_secret = ?, razorpay_filter_ids = ? WHERE id = ?`,
   )
     .bind(
       next.name,
@@ -312,6 +328,8 @@ app.patch('/api/sites/:id', async (c) => {
       next.stripe_webhook_secret ?? null,
       next.polar_webhook_secret ?? null,
       next.polar_product_ids ?? null,
+      next.razorpay_webhook_secret ?? null,
+      next.razorpay_filter_ids ?? null,
       site.id,
     )
     .run();

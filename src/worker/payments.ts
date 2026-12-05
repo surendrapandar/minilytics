@@ -36,10 +36,11 @@ export function creditedSessionSql(site = '?', visitor = '?', before = '?') {
 /**
  * Work out which visitor paid and which visit gets the credit, trying the most reliable signal first:
  *  1. metadata   ml_visitor_id passed to the checkout
- *  2. return_page  the visitor landed on your return URL with ?payment_id= (Dodo) or ?session_id= (Stripe)
+ *  2. return_page  the visitor landed on your return URL with ?payment_id= (Dodo), ?session_id= (Stripe)
+ *                   or ?razorpay_payment_id= (Razorpay)
  *  3. customer   the same customer paid before (renewals)
  *  4. email      the email matches a visitor you identify()'d
- *  5. timing     exactly one visitor clicked a Dodo/Stripe checkout link (or a checkout goal) shortly before the payment
+ *  5. timing     exactly one visitor clicked a Dodo/Stripe/Razorpay checkout link (or a checkout goal) shortly before the payment
  * Credit goes to the last non-direct visit, so "saw a tweet, came back directly 17 days later and paid"
  * is credited to the tweet.
  */
@@ -97,7 +98,7 @@ const TIMING_WINDOW_MS = 3 * 3_600_000;
 const MIN = 60_000;
 
 /**
- * Last resort when nothing identifies the buyer: look at who clicked a Dodo/Stripe checkout link (or a checkout goal)
+ * Last resort when nothing identifies the buyer: look at who clicked a Dodo/Stripe/Razorpay checkout link (or a checkout goal)
  * in the 3 hours before the payment. The strongest sign is coming back to the site right after paying
  * (Dodo and Stripe redirect buyers to your return page); people who clicked Buy and gave up don't.
  * Only ever picks a visitor when the evidence points to exactly one person.
@@ -107,7 +108,8 @@ async function matchByTiming(db: D1Database, site: Site, p: PaymentInput): Promi
     .prepare(
       `SELECT e.visitor_id, MAX(e.ts) AS last_click FROM events e
        WHERE e.site_id = ? AND e.ts BETWEEN ? AND ?
-         AND ((e.type = 'outbound' AND (e.name LIKE '%dodopayments.com%' OR e.name LIKE '%buy.stripe.com%' OR e.name LIKE '%checkout.stripe.com%'))
+         AND ((e.type = 'outbound' AND (e.name LIKE '%dodopayments.com%' OR e.name LIKE '%buy.stripe.com%' OR e.name LIKE '%checkout.stripe.com%'
+                                        OR e.name LIKE '%rzp.io%' OR e.name LIKE '%razorpay.com%' OR e.name LIKE '%razorpay.me%'))
               OR (e.type = 'goal' AND (e.name LIKE '%checkout%' OR e.name LIKE '%buy%' OR e.name LIKE '%purchase%')))
          AND NOT EXISTS (SELECT 1 FROM payments o WHERE o.site_id = e.site_id AND o.visitor_id = e.visitor_id
                          AND o.kind = 'payment' AND o.id != ? AND o.ts BETWEEN ? AND ?)
@@ -203,7 +205,7 @@ export async function recordPayment(db: D1Database, site: Site, p: PaymentInput,
   return { visitorId, sessionId };
 }
 
-type OriginalPayment = { amount: number; currency: string; original_amount: number | null; original_currency: string | null };
+export type OriginalPayment = { amount: number; currency: string; original_amount: number | null; original_currency: string | null };
 
 /**
  * A refund in the site's currency. A refund in the same currency as its payment uses the payment's rate,
@@ -447,7 +449,7 @@ export async function handleDodoWebhook(c: Context<AppEnv>) {
 }
 
 /**
- * One Stripe account can feed several sites, and Stripe sends every event to every endpoint. Without this,
+ * One Stripe (or Razorpay) account can feed several sites, and each sends every event to every endpoint. Without this,
  * a payment lands on whichever site's webhook happens to arrive first. A payment is another site's when its
  * checkout is tagged for that site (metadata ml_site_id), when the buyer's visitor id was only ever seen on
  * other sites, or (renewals, which carry no visitor) when the customer has only ever paid on other sites.
@@ -457,6 +459,7 @@ export async function stripePaymentIsElsewhere(
   db: D1Database,
   site: Site,
   p: { taggedSite?: string | null; visitorId?: string | null; customerId?: string | null },
+  provider: 'stripe' | 'razorpay' = 'stripe',
 ): Promise<boolean> {
   if (p.taggedSite) return p.taggedSite !== site.id;
   if (p.visitorId) {
@@ -466,7 +469,8 @@ export async function stripePaymentIsElsewhere(
   }
   if (p.customerId) {
     const r = await db
-      .prepare("SELECT DISTINCT site_id FROM payments WHERE provider = 'stripe' AND customer_id = ? LIMIT 20")
+      // provider is one of two fixed names, never request data.
+      .prepare(`SELECT DISTINCT site_id FROM payments WHERE provider = '${provider}' AND customer_id = ? LIMIT 20`)
       .bind(p.customerId)
       .all<{ site_id: string }>();
     const sites = r.results.map((x) => x.site_id);
