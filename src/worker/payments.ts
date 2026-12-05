@@ -534,7 +534,9 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
     await recordPayment(c.env.DB, site, {
       id: String(o.id),
       provider: 'stripe',
-      ts,
+      // A renewal invoice is created as a draft and only charged about an hour later: date it when it was paid,
+      // or it looks an hour old on arrival (and is too old to be announced to the owner's devices).
+      ts: (Number(o.status_transitions?.paid_at) || Number(o.created) || Date.now() / 1000) * 1000,
       amount: Number(o.amount_paid),
       kind: 'payment',
       currency: String(o.currency ?? site.currency),
