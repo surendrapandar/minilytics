@@ -7,7 +7,7 @@ import { Notifications } from '../components/NotificationsModal';
 import { api, greetName, type Site } from '../lib/api';
 import { setMotion, useMotion } from '../lib/motion';
 import { usePref } from '../lib/prefs';
-import { setTheme, useTheme } from '../lib/theme';
+import { setTheme, useThemePref } from '../lib/theme';
 import { useApi } from '../lib/useApi';
 
 // The account page: what concerns the owner rather than one website. The profile is stored on the server
@@ -38,7 +38,7 @@ export function Account() {
   const [connecting, setConnecting] = useState(false);
   const [period, setPeriod] = usePref('ml_sites_period', '30d');
   const motion = useMotion();
-  const dark = useTheme() === 'dark';
+  const themePref = useThemePref();
 
   async function saveName(e: FormEvent) {
     e.preventDefault();
@@ -132,8 +132,8 @@ export function Account() {
             </Row>
             <Row label="Theme">
               <div className="tabs">
-                {(['light', 'dark'] as const).map((t) => (
-                  <button key={t} className={`tab capitalize ${(t === 'dark') === dark ? 'tab-active' : ''}`} onClick={() => setTheme(t)}>
+                {(['light', 'dark', 'system'] as const).map((t) => (
+                  <button key={t} className={`tab capitalize ${t === themePref ? 'tab-active' : ''}`} onClick={() => setTheme(t)}>
                     {t}
                   </button>
                 ))}

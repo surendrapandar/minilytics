@@ -15,7 +15,7 @@ import { api, greetName, type Site, type SiteSpark } from '../lib/api';
 import { fmtMoney, fmtNumber } from '../lib/format';
 import { useChartAnim, useCountUp } from '../lib/motion';
 import { usePref } from '../lib/prefs';
-import { setTheme, useTheme } from '../lib/theme';
+import { ThemeSegmented } from '../components/ThemeToggle';
 import { useApi } from '../lib/useApi';
 
 const PERIODS = [
@@ -37,7 +37,6 @@ export function Sites() {
   const { me } = useMe();
   const [adding, setAdding] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const dark = useTheme() === 'dark';
   const [period, setPeriod] = usePref('ml_sites_period', '30d');
   const [reloadKey, setReloadKey] = useState(0);
   // The minute-by-minute refresh skips the previous period (it barely moves, and reading it again costs as much as
@@ -135,9 +134,7 @@ export function Sites() {
               <button className={MENU_ITEM} onClick={() => (close(), setConnecting(true))} title="Ask Claude, ChatGPT or Cursor about your analytics">
                 <Glyph name="sparkles" size={15} className="text-zinc-400" /> Connect AI
               </button>
-              <button className={MENU_ITEM} onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
-                <Glyph name={dark ? 'sun' : 'moon'} size={15} className="text-zinc-400" /> {dark ? 'Light mode' : 'Dark mode'}
-              </button>
+              <ThemeSegmented />
               <div className="my-1 border-t border-zinc-100" />
               <button className={MENU_ITEM} onClick={logout}>
                 <Glyph name="logOut" size={15} className="text-zinc-400" /> Log out
