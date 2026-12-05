@@ -53,7 +53,9 @@ function Goals({ totalVisitors }: { totalVisitors: number }) {
       </div>
     );
   return (
-    <table className="w-full text-sm">
+    // Five columns don't fit a phone: the table scrolls inside the card instead of widening the page.
+    <div className="overflow-x-auto">
+    <table className="w-full min-w-[480px] text-sm">
       <thead>
         <tr className="text-left text-stone-500">
           <th className="px-3 pb-2 font-medium">Goal</th>
@@ -75,6 +77,7 @@ function Goals({ totalVisitors }: { totalVisitors: number }) {
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
