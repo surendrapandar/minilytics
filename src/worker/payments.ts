@@ -406,6 +406,12 @@ export async function handleDodoWebhook(c: Context<AppEnv>) {
     };
     const { owned, learn } = await ownsDodoPayment(c.env.DB, site, products, payment.visitorId ?? null);
     if (owned === false) return c.json({ ok: true, ignored: 'another site\'s product' });
+    // A 100%-discount order is a free order, not a purchase: it would add a sale and lift the conversion rate. It
+    // still tells which site sells the product. A free first subscription payment is kept: renewals are matched to it.
+    if (Number(data.total_amount) === 0 && !str(data.subscription_id)) {
+      if (owned && learn) await learnDodoProducts(c.env.DB, site, products);
+      return c.json({ ok: true, ignored: 'free order' });
+    }
     if (owned === null) {
       await c.env.DB.prepare('INSERT OR IGNORE INTO pending_payments (site_id, payment_id, product_id, ts, payload) VALUES (?, ?, ?, ?, ?)')
         .bind(site.id, payment.id, payment.productId, ts, JSON.stringify(payment))
