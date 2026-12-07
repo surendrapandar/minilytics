@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import { getSite, type AppEnv, type Site } from './env';
 import { verifyStandardWebhook, verifyStripeWebhook } from './lib/crypto';
 import { currencyDecimals } from '../shared/currency';
-import { convertForeignPayments, toSiteMoney } from './fx';
+import { convertForeignPayments, getRate, toSiteMoney } from './fx';
 
 export { currencyDecimals };
 
@@ -385,7 +385,13 @@ export async function handleDodoWebhook(c: Context<AppEnv>) {
   if (event.type === 'payment.succeeded') {
     let amount = Number(data.total_amount) || 0;
     let currency = String(data.currency ?? site.currency);
-    if (currency.toUpperCase() !== site.currency && str(data.settlement_currency)?.toUpperCase() === site.currency) {
+    // Convert what the buyer was charged, as Dodo's Gross Volume does: the settlement leaves out the buyer's
+    // adaptive-currency FX fee. It is used only when no rate is available for the charge's currency.
+    if (
+      currency.toUpperCase() !== site.currency &&
+      str(data.settlement_currency)?.toUpperCase() === site.currency &&
+      !(await getRate(c.env.DB, currency, site.currency, ts))
+    ) {
       amount = Number(data.settlement_amount) || amount;
       currency = data.settlement_currency;
     }
