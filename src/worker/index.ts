@@ -3,7 +3,7 @@ import { cors } from 'hono/cors';
 import { bodyLimit } from 'hono/body-limit';
 import { handleEvent } from './collect';
 import { forgetSite, type AppEnv, type Site } from './env';
-import { clearAuthFailures, clearSession, currentUser, getPasswordVersion, googleCallback, googleStart, hasStoredAdminPassword, isHosted, isSessionSecretStrong, MAX_FAILURES, MIN_PASSWORD_LENGTH, recordAuthAttempt, requireUser, setAdminPassword, setSession, siteAccessSql, verifyAdminPassword } from './auth';
+import { clearAuthFailures, clearSession, currentUser, getPasswordVersion, googleCallback, googleStart, hasStoredAdminPassword, isHosted, isSessionSecretStrong, MAX_FAILURES, MIN_PASSWORD_LENGTH, recordAuthAttempt, requireUser, setAdminPassword, setSession, siteAccessSql, SITE_ORDER, verifyAdminPassword } from './auth';
 import { billingWebhook, checkout, planInfo } from './billing';
 import { passwordsMatch, randomId } from './lib/crypto';
 import { handleDodoWebhook, handleGoalApi, handlePaymentApi, handleStripeWebhook, learnDodoProducts, rematchPayments } from './payments';
@@ -245,7 +245,7 @@ app.get('/api/sites', async (c) => {
   const now = Date.now();
   const access = siteAccessSql(c.env, c.get('user'));
   const [sites, stats] = await c.env.DB.batch([
-    c.env.DB.prepare(`SELECT s.* FROM sites s WHERE ${access.sql} ORDER BY s.created_at`).bind(...access.params),
+    c.env.DB.prepare(`SELECT s.* FROM sites s WHERE ${access.sql} ORDER BY ${SITE_ORDER}`).bind(...access.params),
     c.env.DB.prepare(
       `SELECT site_id, COUNT(DISTINCT visitor_id) AS visitors,
               COUNT(DISTINCT CASE WHEN last_seen_at > ? THEN visitor_id END) AS online
@@ -260,6 +260,19 @@ app.get('/api/sites', async (c) => {
       online: by.get(s.id)?.online ?? 0,
     })),
   );
+});
+
+// The order of the websites, as arranged on the all-websites page: one small write per site, only when saved.
+app.use('/api/sites-order', requireUser);
+app.put('/api/sites-order', async (c) => {
+  const b = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
+  const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string').slice(0, 500) : [];
+  if (!ids.length) return c.json({ error: 'Send the site ids in order' }, 400);
+  const access = siteAccessSql(c.env, c.get('user'));
+  await c.env.DB.batch(
+    ids.map((id, i) => c.env.DB.prepare(`UPDATE sites AS s SET position = ? WHERE s.id = ? AND ${access.sql}`).bind(i, id, ...access.params)),
+  );
+  return c.json({ ok: true });
 });
 
 // Every site's totals and sparkline for the all-websites view.

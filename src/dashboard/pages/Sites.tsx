@@ -57,6 +57,65 @@ export function Sites() {
   const reload = () => (setAuto(false), setReloadKey((k) => k + 1));
   const pickPeriod = (p: string) => (setAuto(false), setPeriod(p));
   const loading = loadingSites || loadingSparks;
+  // Arranging: the websites are dragged (or moved with the arrows) into the order wanted, saved on Done.
+  const [arranging, setArranging] = useState(false);
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const savedOrder = useRef<string[] | null>(null);
+  const shown = useMemo(() => {
+    if (!sites || !order) return sites;
+    const rank = new Map(order.map((id, i) => [id, i]));
+    return [...sites].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+  }, [sites, order]);
+  const startArranging = () => {
+    savedOrder.current = order;
+    setOrder(shown?.map((s) => s.id) ?? null);
+    setOrderError(null);
+    setArranging(true);
+  };
+  const cancelArranging = () => (setOrder(savedOrder.current), setArranging(false));
+  async function saveOrder() {
+    if (!order) return setArranging(false);
+    setSavingOrder(true);
+    setOrderError(null);
+    try {
+      await api('/api/sites-order', { method: 'PUT', json: { ids: order } });
+      setArranging(false);
+    } catch (e) {
+      setOrderError(`Couldn't save the order: ${(e as Error).message}`);
+    } finally {
+      setSavingOrder(false);
+    }
+  }
+  const move = (id: string, to: number) => setOrder((o) => o && moveId(o, id, to));
+  // Dragging follows the pointer (mouse anywhere on a card, touch on its handle so the page still scrolls)
+  // and moves the card into the slot of whichever card is under it.
+  const [dragging, setDragging] = useState<string | null>(null);
+  const onDragStart = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0) return;
+    if (e.pointerType !== 'mouse' && !(e.target as HTMLElement).closest('[data-drag-handle]')) return;
+    if ((e.target as HTMLElement).closest('[data-no-drag]')) return;
+    e.preventDefault();
+    setDragging(id);
+  };
+  // Followed on the window: React moves the dragged card's node as the order changes, which would drop a pointer capture.
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (e: PointerEvent) => {
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-site-id]')?.dataset.siteId;
+      if (over && over !== dragging) setOrder((o) => o && moveId(o, dragging, o.indexOf(over)));
+    };
+    const onEnd = () => setDragging(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, [dragging]);
   const loadError = sitesError ? `Couldn't load your websites: ${sitesError}` : sparksError ? `Couldn't load the latest numbers: ${sparksError}` : null;
 
   useEffect(() => {
@@ -187,13 +246,48 @@ export function Sites() {
           </div>
           {sparks && <PeriodChange visitors={[totalVisitors, prevVisitors]} revenue={[allRevenue, prevRevenue]} toMain={toMain} label={prevLabel} />}
         </div>
-        <RefreshButton
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 shrink-0"
-          onClick={reload}
-          loading={loading}
-          title="Refresh (also every minute)"
-        />
+        <div className="flex shrink-0 items-center gap-1">
+          {sites && sites.length > 1 && !arranging && (
+            <button
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+              onClick={startArranging}
+              aria-label="Arrange websites"
+              title="Arrange websites"
+            >
+              <Glyph name="arrowUpDown" size={15} />
+            </button>
+          )}
+          <RefreshButton
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 shrink-0"
+            onClick={reload}
+            loading={loading}
+            title="Refresh (also every minute)"
+          />
+        </div>
       </div>
+
+      {arranging && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-surface px-4 py-3">
+          <p className="text-sm text-zinc-600">
+            Drag the websites into the order you want{' '}
+            <span className="max-sm:hidden">(or use the arrows)</span>
+            <span className="sm:hidden">by their handle, or use the arrows</span>.
+          </p>
+          <div className="flex items-center gap-2">
+            <button className="btn" onClick={cancelArranging} disabled={savingOrder}>
+              Cancel
+            </button>
+            <button className="btn-dark" onClick={saveOrder} disabled={savingOrder}>
+              {savingOrder ? 'Saving…' : 'Done'}
+            </button>
+          </div>
+          {orderError && (
+            <p role="alert" className="w-full text-sm text-red-600">
+              {orderError}
+            </p>
+          )}
+        </div>
+      )}
 
       {loadError && (
         <p role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -205,23 +299,31 @@ export function Sites() {
       <div className={`mt-8 grid grid-cols-1 gap-6 transition-opacity duration-300 sm:grid-cols-2 lg:grid-cols-3 ${loadingSparks && sparks ? 'opacity-50' : ''}`}>
         {!sites && !loadError && Array.from({ length: 3 }, (_, i) => <SiteCardSkeleton key={i} />)}
         {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} prevLabel={prevLabel} />}
-        {sites?.map((s, i) => {
+        {shown?.map((s, i) => {
           const spark = bySite.get(s.id);
-          return (
-            <button
-              key={s.id}
-              onClick={() => navigate(`/site/${s.id}`)}
-              className="ml-rise group card p-4 text-left shadow-none transition duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-lg"
-              style={{ animationDelay: `${(i + (sites.length > 1 ? 1 : 0)) * 60}ms` }}
-            >
+          const delay = { animationDelay: `${(i + (shown.length > 1 ? 1 : 0)) * 60}ms` };
+          const body = (
+            <>
               <div className="flex items-center gap-3">
                 <Favicon domain={s.domain} size={20} />
                 <div className="min-w-0 flex-1 truncate text-base font-semibold text-zinc-900">{s.name}</div>
                 {!!spark?.online && <Online n={spark.online} />}
-                {/* Slides in on hover: the card opens the site's dashboard. */}
-                <span className="-ml-3 flex w-0 shrink-0 justify-end overflow-hidden text-zinc-400 opacity-0 transition-all duration-200 group-hover:ml-0 group-hover:w-4 group-hover:opacity-100" aria-hidden>
-                  <Glyph name="arrowRight" size={16} className="shrink-0" />
-                </span>
+                {arranging ? (
+                  <span className="flex shrink-0 items-center gap-0.5 text-zinc-400" data-no-drag>
+                    <ArrangeArrow dir="left" label={`Move ${s.name} earlier`} disabled={i === 0} onClick={() => move(s.id, i - 1)} />
+                    <ArrangeArrow dir="right" label={`Move ${s.name} later`} disabled={i === shown.length - 1} onClick={() => move(s.id, i + 1)} />
+                  </span>
+                ) : (
+                  /* Slides in on hover: the card opens the site's dashboard. */
+                  <span className="-ml-3 flex w-0 shrink-0 justify-end overflow-hidden text-zinc-400 opacity-0 transition-all duration-200 group-hover:ml-0 group-hover:w-4 group-hover:opacity-100" aria-hidden>
+                    <Glyph name="arrowRight" size={16} className="shrink-0" />
+                  </span>
+                )}
+                {arranging && (
+                  <span data-drag-handle className="-mr-1 flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center text-zinc-400" aria-hidden>
+                    <GripIcon />
+                  </span>
+                )}
               </div>
               <Sparkline series={spark?.series} />
               <Totals
@@ -230,10 +332,31 @@ export function Sites() {
                 prev={spark && { visitors: spark.prevVisitors, revenue: [{ currency: s.currency, amount: spark.prevRevenue }], label: prevLabel }}
                 toMain={toMain}
               />
+            </>
+          );
+          return arranging ? (
+            <div
+              key={s.id}
+              data-site-id={s.id}
+              onPointerDown={(e) => onDragStart(e, s.id)}
+              className={`card select-none p-4 text-left shadow-none transition-[box-shadow,transform,border-color] duration-150 sm:cursor-grab ${
+                dragging === s.id ? 'z-10 scale-[1.02] border-zinc-400 shadow-xl sm:cursor-grabbing' : 'border-dashed'
+              }`}
+            >
+              {body}
+            </div>
+          ) : (
+            <button
+              key={s.id}
+              onClick={() => navigate(`/site/${s.id}`)}
+              className="ml-rise group card p-4 text-left shadow-none transition duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-lg"
+              style={delay}
+            >
+              {body}
             </button>
           );
         })}
-        {sites && (
+        {sites && !arranging && (
           <button
             onClick={() => setAdding(true)}
             className="ml-rise flex min-h-[11rem] flex-col items-center justify-center gap-2.5 rounded-[20px] border border-dashed border-zinc-300 text-sm font-medium text-zinc-500 transition-colors hover:border-zinc-400 hover:bg-zinc-50/60 hover:text-zinc-900"
@@ -373,6 +496,37 @@ function AllSitesCard({ sites, sparks, toMain, prevLabel }: { sites: Site[]; spa
         toMain={toMain}
       />
     </div>
+  );
+}
+
+/** The ids with `id` moved to index `to` (unchanged when either is out of range). */
+function moveId(ids: string[], id: string, to: number) {
+  const from = ids.indexOf(id);
+  if (from < 0 || to < 0 || to >= ids.length || from === to) return ids;
+  const next = ids.filter((x) => x !== id);
+  next.splice(to, 0, id);
+  return next;
+}
+
+function ArrangeArrow({ dir, label, disabled, onClick }: { dir: 'left' | 'right'; label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      className="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+    >
+      <Glyph name="arrowRight" size={15} className={dir === 'left' ? 'rotate-180' : ''} />
+    </button>
+  );
+}
+
+function GripIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      {[5, 12, 19].flatMap((y) => [9, 15].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
+    </svg>
   );
 }
 

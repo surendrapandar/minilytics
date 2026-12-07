@@ -224,6 +224,9 @@ export const requireUser = async (c: Context<AppEnv>, next: Next) => {
 };
 
 /** SQL that limits `sites s` to the ones this user may see. */
+/** How site lists are sorted: as arranged by the owner, then (not yet arranged) oldest first. */
+export const SITE_ORDER = 's.position IS NULL, s.position, s.created_at';
+
 export function siteAccessSql(env: Env, user: User): { sql: string; params: unknown[] } {
   if (!isHosted(env)) return { sql: '1 = 1', params: [] };
   if (user.admin) return { sql: '(s.owner_id = ? OR s.owner_id IS NULL)', params: [user.id] };

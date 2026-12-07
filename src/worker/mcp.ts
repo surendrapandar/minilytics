@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { isHosted, siteAccessSql, type User } from './auth';
+import { isHosted, siteAccessSql, SITE_ORDER, type User } from './auth';
 import type { AppEnv, Env, Site } from './env';
 import { currencyDecimals } from './payments';
 import { breakdown, ctxFor, customers, funnel, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
@@ -252,7 +252,7 @@ function describeRange(site: Site, r: { from: number; to: number; granularity: s
 export async function callTool(env: Env, user: User, name: string, a: Args): Promise<unknown> {
   if (name === 'list_sites') {
     const access = siteAccessSql(env, user);
-    const sites = (await env.DB.prepare(`SELECT s.* FROM sites s WHERE ${access.sql} ORDER BY s.created_at`).bind(...access.params).all<Site>()).results;
+    const sites = (await env.DB.prepare(`SELECT s.* FROM sites s WHERE ${access.sql} ORDER BY ${SITE_ORDER}`).bind(...access.params).all<Site>()).results;
     const sparks = new Map((await sparklines(env.DB, sites.map((s) => s.id), '30d')).map((s) => [s.id, s]));
     return {
       sites: sites.map((s) => {
