@@ -23,6 +23,36 @@ const googleRedirectFavicon = (domain: string) => `https://www.google.com/s2/fav
 const DUCKDUCKGO_PLACEHOLDER = 48;
 const GOOGLE_PLACEHOLDER = 16;
 
+/**
+ * Whether DuckDuckGo's 48×48 answer is a real favicon (many .ico files hold a 48px frame) or its placeholder.
+ * An <object> fires `error` on the placeholder's 404 where an <img> doesn't, in Safari as in Chrome; the icon
+ * is already in the browser cache, so it answers in a few milliseconds. Asked once per domain.
+ */
+const duckDuckGoChecks = new Map<string, Promise<boolean>>();
+function duckDuckGoKnows(domain: string): Promise<boolean> {
+  let check = duckDuckGoChecks.get(domain);
+  if (!check) {
+    check = new Promise<boolean>((resolve) => {
+      const probe = document.createElement('object');
+      const done = (known: boolean) => {
+        clearTimeout(timeout);
+        probe.remove();
+        resolve(known);
+      };
+      const timeout = setTimeout(() => done(false), 3000);
+      probe.type = 'image/x-icon';
+      probe.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none';
+      probe.setAttribute('aria-hidden', 'true');
+      probe.onload = () => done(true);
+      probe.onerror = () => done(false);
+      probe.data = duckDuckGoFavicon(domain);
+      document.body.appendChild(probe);
+    });
+    duckDuckGoChecks.set(domain, check);
+  }
+  return check;
+}
+
 type FaviconSource = 'duckduckgo' | 'google' | 'google-redirect' | 'none';
 const FAVICON_URL: Record<Exclude<FaviconSource, 'none'>, (domain: string) => string> = {
   duckduckgo: duckDuckGoFavicon,
@@ -32,8 +62,8 @@ const FAVICON_URL: Record<Exclude<FaviconSource, 'none'>, (domain: string) => st
 
 /**
  * A domain's favicon. DuckDuckGo first: its cache picks up a changed favicon sooner than Google's. A 48×48
- * answer may be its placeholder (or a real 48px icon), so Google's is shown instead; a 16×16 one from Google
- * as well means neither knows the site. A page (google.com/chrome, for the Chrome logo) goes to Google only.
+ * answer may be its placeholder or a real 48px icon: if duckDuckGoKnows says placeholder, Google's is shown
+ * instead; a 16×16 one from Google as well means neither knows the site. A page (google.com/chrome, for the Chrome logo) goes to Google only.
  * Google's icon is fetched alongside DuckDuckGo's, so switching costs no extra wait. Not lazy: the icons weigh
  * about 1 KB and lazy loading held back even those on screen. The image stays hidden until it passes, so a
  * placeholder never flashes.
@@ -70,7 +100,9 @@ export function Favicon({ domain, size = 18, fallback }: { domain?: string | nul
       decoding="async"
       onLoad={(e) => {
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-        if (source === 'duckduckgo' && w === DUCKDUCKGO_PLACEHOLDER && h === DUCKDUCKGO_PLACEHOLDER) next('google');
+        if (source === 'duckduckgo' && w === DUCKDUCKGO_PLACEHOLDER && h === DUCKDUCKGO_PLACEHOLDER) {
+          void duckDuckGoKnows(current.domain).then((known) => (known ? setState({ ...current, shown: true }) : next('google')));
+        }
         else if (source !== 'duckduckgo' && first === 'duckduckgo' && w === GOOGLE_PLACEHOLDER && h === GOOGLE_PLACEHOLDER) next('none');
         else setState({ ...current, shown: true });
       }}
