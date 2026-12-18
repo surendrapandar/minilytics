@@ -490,7 +490,7 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
     return c.json({ error: 'invalid signature' }, 401);
   }
 
-  const event = JSON.parse(body) as { type: string; data: { object: Record<string, any> } };
+  const event = JSON.parse(body) as { type: string; created?: number; data: { object: Record<string, any> } };
   const o = event.data?.object ?? {};
   const ts = (Number(o.created) || Date.now() / 1000) * 1000;
   // Older API versions put these on the object, newer ones under `parent`.
@@ -553,25 +553,49 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
       renewal: o.billing_reason === 'subscription_cycle',
     });
   } else if (event.type === 'charge.refunded') {
-    const original =
-      (await c.env.DB.prepare('SELECT * FROM payments WHERE site_id = ? AND id IN (?, ?)')
-        .bind(site.id, str(o.payment_intent) ?? '', str(o.invoice) ?? '')
-        .first<{ id: string; visitor_id: string | null; session_id: string | null } & OriginalPayment>()) ??
+    const taggedSite = pickMeta(o.metadata, ['ml_site_id']);
+    if (taggedSite && taggedSite !== site.id) return c.json({ ok: true, ignored: 'not this site\'s payment' });
+    const pi = str(o.payment_intent);
+    const inv = str(o.invoice);
+    let original =
+      pi || inv
+        ? await c.env.DB.prepare('SELECT * FROM payments WHERE site_id = ? AND id IN (?, ?)')
+            .bind(site.id, pi ?? '', inv ?? '')
+            .first<{ id: string; visitor_id: string | null; session_id: string | null } & OriginalPayment>()
+        : null;
+    if (!original && (pi || inv)) {
+      const elsewhere = await c.env.DB.prepare('SELECT 1 FROM payments WHERE site_id != ? AND id IN (?, ?) LIMIT 1')
+        .bind(site.id, pi ?? '', inv ?? '')
+        .first();
+      if (elsewhere) return c.json({ ok: true, ignored: 'not this site\'s payment' });
+    }
+    if (!original && str(o.customer)) {
       // Newer API versions don't link a charge to its invoice; fall back to the customer's latest payment.
-      (await c.env.DB.prepare("SELECT * FROM payments WHERE site_id = ? AND customer_id = ? AND kind = 'payment' ORDER BY ts DESC LIMIT 1")
-        .bind(site.id, str(o.customer) ?? '')
-        .first<{ id: string; visitor_id: string | null; session_id: string | null } & OriginalPayment>());
+      original = await c.env.DB.prepare("SELECT * FROM payments WHERE site_id = ? AND customer_id = ? AND kind = 'payment' ORDER BY ts DESC LIMIT 1")
+        .bind(site.id, str(o.customer)!)
+        .first<{ id: string; visitor_id: string | null; session_id: string | null } & OriginalPayment>();
+    }
     if (!original) return c.json({ ok: true, ignored: 'unknown payment' });
-    const m = await refundMoney(c.env.DB, site, original, Math.abs(Number(o.amount_refunded) || 0), str(o.currency), Date.now());
-    // amount_refunded is the running total, so a second partial refund replaces the row.
+    const refundTs = (Number(event.created) || Date.now() / 1000) * 1000;
+    const m = await refundMoney(c.env.DB, site, original, Math.abs(Number(o.amount_refunded) || 0), str(o.currency), refundTs);
+    // amount_refunded is cumulative: grow it on further partial refunds, ignore stale/out-of-order deliveries,
+    // never overwrite another site's row, and use UPSERT so retries don't re-fire the push-notification INSERT trigger.
     await c.env.DB.prepare(
-      `INSERT OR REPLACE INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, original_amount, original_currency)
-       VALUES (?, ?, 'stripe', ?, ?, 'refund', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, original_amount, original_currency)
+       VALUES (?, ?, 'stripe', ?, ?, 'refund', ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET
+         ts = excluded.ts,
+         amount = excluded.amount,
+         currency = excluded.currency,
+         original_amount = excluded.original_amount,
+         original_currency = excluded.original_currency
+       WHERE payments.site_id = excluded.site_id
+         AND COALESCE(ABS(excluded.original_amount), ABS(excluded.amount)) > COALESCE(ABS(payments.original_amount), ABS(payments.amount))`,
     )
       .bind(
         `${o.id}:refund`,
         site.id,
-        Date.now(),
+        refundTs,
         -Math.abs(m.amount),
         m.currency,
         original.visitor_id,
