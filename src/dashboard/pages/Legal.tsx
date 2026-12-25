@@ -1,6 +1,6 @@
 import { BackButton } from '../components/BackButton';
 import { Logo } from '../components/Logo';
-import { usePlan } from './Landing';
+import { usePlan } from '../lib/plan';
 
 // Plain-language starting points. Review them (or have a lawyer do it) before you rely on them.
 const UPDATED = 'October 2026';

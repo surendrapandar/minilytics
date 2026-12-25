@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshButton } from '../components/RefreshButton';
-import { Skel, SiteCardSkeleton, SparkSkeleton } from '../components/Skeleton';
+import { Sparkline } from '../components/Sparkline';
+import { Skel, SiteCardSkeleton } from '../components/Skeleton';
 import { navigate, useMe } from '../App';
 import { ConnectAI } from '../components/ConnectAI';
 import { Favicon } from '../components/Icons';
@@ -9,11 +10,10 @@ import { Logo } from '../components/Logo';
 import { Modal } from '../components/Modal';
 import { Dropdown } from '../components/Toolbar';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
-import { Area, Bar, ComposedChart, ResponsiveContainer, YAxis } from 'recharts';
 import { currencyDecimals } from '../../shared/currency';
 import { api, greetName, type Site, type SiteSpark } from '../lib/api';
 import { fmtMoney, fmtNumber } from '../lib/format';
-import { useChartAnim, useCountUp } from '../lib/motion';
+import { useCountUp } from '../lib/motion';
 import { preloadDashboard } from '../lib/panels';
 import { usePref } from '../lib/prefs';
 import { ThemeSegmented } from '../components/ThemeToggle';
@@ -292,13 +292,13 @@ export function Sites() {
         </p>
       )}
 
-      {/* Cards rise in one after the other; the numbers dim while a new period loads. */}
+      {/* Cards rise in one after the other; as the app opens; the numbers dim while a new period loads. */}
       <div className={`mt-8 grid grid-cols-1 gap-6 transition-opacity duration-150 sm:grid-cols-2 lg:grid-cols-3 ${stale ? 'opacity-50' : ''}`}>
         {!sites && !loadError && Array.from({ length: 3 }, (_, i) => <SiteCardSkeleton key={i} />)}
         {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} prevLabel={prevLabel} />}
         {shown?.map((s, i) => {
           const spark = bySite.get(s.id);
-          const delay = { animationDelay: `${(i + (shown.length > 1 ? 1 : 0)) * 60}ms` };
+          const delay = { animationDelay: `${(i + (shown.length > 1 ? 1 : 0)) * 15}ms` };
           const body = (
             <>
               <div className="flex items-center gap-3">
@@ -359,7 +359,7 @@ export function Sites() {
           <button
             onClick={() => setAdding(true)}
             className="ml-rise flex min-h-[11rem] flex-col items-center justify-center gap-2.5 rounded-[20px] border border-dashed border-zinc-300 text-sm font-medium text-zinc-500 transition-colors hover:border-zinc-400 hover:bg-zinc-50/60 hover:text-zinc-900"
-            style={{ animationDelay: `${(sites.length + (sites.length > 1 ? 1 : 0)) * 60}ms` }}
+            style={{ animationDelay: `${(sites.length + (sites.length > 1 ? 1 : 0)) * 15}ms` }}
           >
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100">
               <Glyph name="plus" />
@@ -541,29 +541,6 @@ function Online({ n }: { n: number }) {
       <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
       {n}
     </span>
-  );
-}
-
-function Sparkline({ series }: { series?: { visitors: number; revenue: number }[] }) {
-  const anim = useChartAnim();
-  if (!series) return <SparkSkeleton />;
-  return (
-    <div className="mt-3 h-20">
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={series} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-          <defs>
-            <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity={0.25} />
-              <stop offset="100%" stopColor="#6366f1" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <YAxis yAxisId="v" hide domain={[0, 'dataMax']} />
-          <YAxis yAxisId="r" hide domain={[0, 'dataMax']} />
-          <Bar yAxisId="r" dataKey="revenue" fill="#10b981" radius={[2, 2, 0, 0]} maxBarSize={6} {...anim.bar} />
-          <Area yAxisId="v" type="monotone" dataKey="visitors" stroke="#6366f1" strokeWidth={2} fill="url(#spark-fill)" {...anim.line} />
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
   );
 }
 

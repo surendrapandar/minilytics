@@ -8,7 +8,7 @@ export default {
   content: ['./src/dashboard/**/*.{ts,tsx,html}'],
   theme: {
     extend: {
-      fontFamily: { sans: ['"Inter"', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'] },
+      fontFamily: { sans: ['"Inter Variable"', 'Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'] },
       colors: {
         /** The page background. */
         paper: v('paper'),

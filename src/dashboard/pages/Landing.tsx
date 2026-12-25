@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Logo } from '../components/Logo';
-import { api, type PlanInfo } from '../lib/api';
+import { priceLabel, usePlan } from '../lib/plan';
 
 export const GITHUB_URL = 'https://github.com/surendrapandar/minilytics';
 
@@ -29,19 +29,6 @@ const SPONSORS = [
   { name: 'DiskMate', tagline: 'Disk space analyzer & cleaner for Mac', url: 'https://diskmate.app/?ref=minilytics-website', logo: '/sponsors/diskmate.svg' },
   { name: 'PasteBuddy', tagline: 'Clipboard history for Mac', url: 'https://pastebuddy.app/?ref=minilytics-website', logo: '/sponsors/pastebuddy.svg' },
 ];
-
-export function usePlan() {
-  const [plan, setPlan] = useState<PlanInfo | null>(null);
-  useEffect(() => {
-    api<PlanInfo>('/api/public/plan').then(setPlan, () => {});
-  }, []);
-  return plan;
-}
-
-export function priceLabel(p: PlanInfo | null) {
-  if (!p) return '';
-  return p.interval === 'lifetime' ? `${p.price} lifetime` : `${p.price}/${p.interval}`;
-}
 
 function GoogleIcon() {
   return (
@@ -94,9 +81,11 @@ function Section({ id, eyebrow, title, sub, children, className = '' }: { id?: s
   );
 }
 
-function Shot({ src, alt, size, eager = false, className = '' }: { src: string; alt: string; size: [number, number]; eager?: boolean; className?: string }) {
+function Shot({ src, small, alt, size, eager = false, className = '' }: { src: string; /** Half the width, for small screens. */ small?: string; alt: string; size: [number, number]; eager?: boolean; className?: string }) {
   return (
     <img
+      srcSet={small && `${small} ${size[0] / 2}w, ${src} ${size[0]}w`}
+      sizes={small && '(min-width: 1152px) 1120px, calc(100vw - 32px)'}
       src={src}
       alt={alt}
       width={size[0]}
@@ -182,7 +171,7 @@ export function Landing() {
       </section>
 
       <section className="relative mx-auto max-w-6xl px-4">
-        <Shot src="/landing/dashboard.png" alt="Minilytics dashboard: visitors, revenue and conversion rate" size={[2160, 1500]} eager />
+        <Shot src="/landing/dashboard.webp" alt="Minilytics dashboard: visitors, revenue and conversion rate" size={[2160, 1500]} small="/landing/dashboard-1080.webp" eager />
         <div className="absolute -left-1 top-[42%] hidden rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm shadow-xl md:block lg:-left-6">
           <div className="text-zinc-500 text-xs">Revenue from</div>
           <div className="font-semibold text-zinc-900">𝕏 launch-tweet</div>
@@ -237,20 +226,20 @@ export function Landing() {
             title="Revenue next to every source"
             text="Indigo is visitors, emerald is revenue. See at a glance that X brings traffic and Indie Hackers brings customers, then click any source to filter the whole dashboard."
             points={['X, Google, ChatGPT, Reddit, YouTube… by name', 'Campaigns and keywords', 'Conversion rate and revenue per visitor']}
-            image={<Shot src="/landing/referrers.png" alt="Referrers with revenue" size={[1029, 840]} />}
+            image={<Shot src="/landing/referrers.webp" alt="Referrers with revenue" size={[1029, 840]} />}
           />
           <Feature
             reverse
             title="Know exactly which post worked"
             text="Generate a tagged link for each tweet, article or newsletter. It shows up by name, with the visitors and revenue it brought."
             points={['Built-in link builder', 'Works with utm_campaign and ?ref=', 'Credit goes to the post, even if they buy 2 weeks later']}
-            image={<Shot src="/landing/campaigns.png" alt="Revenue by campaign" size={[1029, 441]} />}
+            image={<Shot src="/landing/campaigns.webp" alt="Revenue by campaign" size={[1029, 441]} />}
           />
           <Feature
             title="Every customer’s full journey"
             text="Who paid, where they came from, and how long it took. Open anyone to see every page and click from first visit to payment."
             points={['First source and every visit', 'Button clicks and goals', 'Time from first visit to payment']}
-            image={<Shot src="/landing/journey.png" alt="Customer journeys" size={[1428, 785]} />}
+            image={<Shot src="/landing/journey.webp" alt="Customer journeys" size={[1428, 785]} />}
           />
           <Feature
             reverse
@@ -259,7 +248,7 @@ export function Landing() {
             points={['3D globe or 2D map', 'Live feed of pages, goals and payments', 'Cha-ching sound on every payment']}
             image={
               <div className="flex justify-center rounded-2xl bg-[#0b1020] p-6 shadow-xl sm:p-10">
-                <img src="/landing/feed.png" alt="Live event feed" width={570} height={675} loading="lazy" className="w-full max-w-sm rounded-2xl" />
+                <img src="/landing/feed.webp" alt="Live event feed" width={570} height={675} loading="lazy" className="w-full max-w-sm rounded-2xl" />
               </div>
             }
           />
