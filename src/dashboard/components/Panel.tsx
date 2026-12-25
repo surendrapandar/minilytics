@@ -111,8 +111,8 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
             className={`group relative flex h-10 items-center rounded-xl transition-colors hover:bg-zinc-100/60 ${tab.filter ? 'cursor-pointer' : ''}`}
             onClick={() => onPick?.(r)}
           >
-            {/* The bar grows from the left on first show, one row after the other. */}
-            <div className="ml-bar-grow absolute inset-0 flex" style={{ animationDelay: `${i * 35}ms` }}>
+            {/* The bar grows from the left as the app opens, one row after the other. */}
+            <div className="ml-bar-grow absolute inset-0 flex" style={{ animationDelay: `${i * 10}ms` }}>
               <div className="rounded-l-xl bg-indigo-50/70 transition-all group-hover:bg-indigo-100/70" style={{ width: `${vw}%`, minWidth: r.visitors ? 4 : 0 }} />
               {rw > 0 && <div className="rounded-r-xl bg-emerald-50 transition-all group-hover:bg-emerald-100/70" style={{ width: `${rw}%` }} />}
             </div>

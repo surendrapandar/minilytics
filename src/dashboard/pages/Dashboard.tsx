@@ -1,7 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardSkeleton } from '../components/Skeleton';
 import { Glyph } from '../components/Glyph';
-import { BotAnalytics } from '../components/BotAnalytics';
 import { navigate } from '../App';
 import { GoalsPanel } from '../components/GoalsPanel';
 import { OverviewCard } from '../components/OverviewCard';
@@ -12,13 +11,15 @@ import { WhenNear } from '../components/WhenNear';
 import type { Overview, Site } from '../lib/api';
 import { DashContext, type Dash } from '../lib/context';
 import { fmtMoney } from '../lib/format';
+import { lazyPart } from '../lib/lazyPart';
 import { COMPARE_PREF, overviewUrl, PANELS } from '../lib/panels';
 import { usePref } from '../lib/prefs';
 import { useApi } from '../lib/useApi';
 import { useQueryState } from '../lib/useQueryState';
 
 // The globe pulls in a map library, so it's only downloaded when opened.
-const LiveView = lazy(() => import('../components/LiveView'));
+const LiveView = lazyPart(() => import('../components/LiveView').then((m) => m.default));
+const BotAnalytics = lazyPart(() => import('../components/BotAnalytics').then((m) => m.BotAnalytics));
 
 const FILTER_LABELS: Record<string, { label: string; dim: string }> = {
   channel: { label: 'Channel', dim: 'channel' },
@@ -207,7 +208,9 @@ function DashboardView({ site, sites, base, shared = false }: { site: Site; site
 
         {/* At the bottom of the page and heavy to read, so it's only asked for once someone scrolls near it. */}
         <WhenNear className="min-h-[5.5rem]">
-          <BotAnalytics key={site.id} />
+          <Suspense fallback={<div className="min-h-[5.5rem]" />}>
+            <BotAnalytics key={site.id} />
+          </Suspense>
         </WhenNear>
 
         <p className="mt-8 text-center text-xs text-stone-400">
