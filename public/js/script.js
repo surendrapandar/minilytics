@@ -86,7 +86,7 @@
   }
   // Cookieless: the events of a page (goals, outbound links, pings) wait for the ids its pageview gets back.
   // Sent without them, the server would hash the IP again, and a browser alternating IPv4 and IPv6 would
-  // count them as another visitor. Released when that answer arrives, after 3 s, or when the page goes away.
+  // count them as another visitor. Released when that answer arrives, after 3 s, or when the page is hidden or left.
   var held = null;
   function release() {
     if (!held) return;
@@ -101,7 +101,7 @@
       held = [];
       setTimeout(release, 3000);
     } else if (held && type !== 'pageview') {
-      held.push({ body: body, beacon: beacon });
+      held.push({ body: JSON.parse(JSON.stringify(body)), beacon: beacon }); // a copy: the caller may reuse its props object
       return;
     }
     post(body, beacon, type === 'pageview');
@@ -138,7 +138,7 @@
   }
   d.addEventListener('visibilitychange', function () {
     if (d.visibilityState === 'visible') visibleSince = Date.now();
-    else flushTime(true);
+    else { flushTime(true); release(); } // phones may kill a hidden tab without a pagehide
   });
   w.addEventListener('pagehide', function () { flushTime(true); release(); });
   setInterval(function () {
