@@ -114,4 +114,38 @@ describe('bot hit counters', () => {
     expect(reads.length).toBeGreaterThan(0);
     for (const r of reads) expect(r.plan.join(' ')).toMatch(/SEARCH bot_hits USING PRIMARY KEY \(site_id=\? AND slot>\? AND slot<\?\)/);
   });
+
+  it('read the range once and answer what the old per-section queries answered', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 11, 21, 12, 0));
+    const now = Date.now();
+    const bots = [['GPTBot', 'AI training'], ['ClaudeBot', 'AI training'], ['ChatGPT-User', 'AI assistant'], ['Googlebot', 'Search engine']];
+    const ins = db.prepare('INSERT OR IGNORE INTO bot_hits VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 400; i++) {
+      const [bot, category] = bots[rnd(4)];
+      const slot = Math.floor((now - rnd(35 * 96) * 900_000) / 900_000) * 900_000; // some fall outside 30d
+      ins.run(SITE, slot, bot, rnd(5) ? 'example.com' : 'www.example.com', `/p${rnd(150)}`, category, 1 + rnd(50), slot + i);
+    }
+    plans.length = 0;
+    const s = await stats('period=30d&bot_group=training');
+    expect(plans.filter(p => p.sql.includes('FROM bot_hits'))).toHaveLength(1);
+    expect(s.pages.length).toBeGreaterThan(20);
+
+    const from = s.range.from, to = s.range.to;
+    const w = `site_id = '${SITE}' AND slot >= ${Math.floor(from / 900_000) * 900_000} AND slot < ${to} AND category IN ('AI training')`;
+    const q = (sql: string) => db.prepare(sql).all().map(r => ({ ...r }));
+    const canon = (a: any[]) => a.map(r => JSON.stringify(Object.entries(r).sort())).sort();
+    expect(s.total).toEqual(q(`SELECT COALESCE(SUM(requests), 0) AS requests, COUNT(DISTINCT bot) AS bots FROM bot_hits WHERE ${w}`)[0]);
+    expect(s.bots).toEqual(q(`SELECT bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${w} GROUP BY bot, category ORDER BY requests DESC, bot LIMIT 100`));
+    expect(s.pages).toEqual(q(`SELECT path, SUM(requests) AS requests FROM bot_hits WHERE ${w} GROUP BY path ORDER BY requests DESC, path LIMIT 100`));
+    expect(canon(s.recent)).toEqual(canon(q(`SELECT MAX(last_seen) AS ts, bot, category, hostname, path, SUM(requests) AS requests FROM bot_hits WHERE ${w}
+      GROUP BY bot, category, hostname, path ORDER BY ts DESC LIMIT 30`)));
+    expect(canon(s.pageBots)).toEqual(canon(q(`SELECT hostname, path, bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${w} GROUP BY hostname, path, bot, category`)));
+    const days = (a: any[]) => a.reduce((m, r) => m + r.requests, 0);
+    expect(days(s.traffic)).toBe(s.total.requests);
+    expect(new Set(s.pageTraffic.map((r: any) => r.path))).toEqual(new Set(s.pages.map((r: any) => r.path)));
+    expect(days(s.pageTraffic)).toBe(days(s.pages));
+  });
 });

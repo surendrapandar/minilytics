@@ -176,19 +176,44 @@ export async function botStats(c: Context<AppEnv>) {
   }
   const offset = tzOffset(site.timezone, range.to);
   const bucket = bucketSql('slot', range.granularity, offset);
-  const [total, bots, pages, recent, traffic, pageBots, pageTraffic] = await c.env.DB.batch([
-    c.env.DB.prepare(`SELECT COALESCE(SUM(requests), 0) AS requests, COUNT(DISTINCT bot) AS bots FROM bot_hits WHERE ${where}`).bind(...params),
-    c.env.DB.prepare(`SELECT bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${where} GROUP BY bot, category ORDER BY requests DESC, bot LIMIT 100`).bind(...params),
-    c.env.DB.prepare(`SELECT path, SUM(requests) AS requests FROM bot_hits WHERE ${where} GROUP BY path ORDER BY requests DESC, path LIMIT 100`).bind(...params),
-    c.env.DB.prepare(`SELECT MAX(last_seen) AS ts, bot, category, hostname, path, SUM(requests) AS requests FROM bot_hits WHERE ${where}
-      GROUP BY bot, category, hostname, path ORDER BY ts DESC LIMIT 30`).bind(...params),
-    c.env.DB.prepare(`SELECT ${bucket} AS bucket, bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${where} GROUP BY bucket, bot, category ORDER BY bucket`).bind(...params),
-    c.env.DB.prepare(`SELECT hostname, path, bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${where} GROUP BY hostname, path, bot, category ORDER BY requests DESC LIMIT 1000`).bind(...params),
-    c.env.DB.prepare(`SELECT ${bucket} AS bucket, path, SUM(requests) AS requests FROM bot_hits WHERE ${where}
-      AND path IN (SELECT path FROM bot_hits WHERE ${where} GROUP BY path ORDER BY SUM(requests) DESC, path LIMIT 100)
-      GROUP BY bucket, path ORDER BY bucket`).bind(...params, ...params),
-  ]);
-  const labels = bucketLabels(range, offset);
-  return c.json({ range, labels, pageTraffic: pageTraffic.results, traffic: traffic.results, pageBots: pageBots.results,
-    total: total.results[0], bots: bots.results, pages: pages.results, recent: recent.results });
+  // One scan of the range, rolled up here: D1 bills every row each query reads, and seven queries over the same
+  // range read it eight times (the free plan's 5M daily rows ran out on a few dozen dashboard loads).
+  const { results: rows } = await c.env.DB.prepare(
+    `SELECT ${bucket} AS bucket, bot, category, hostname, path, SUM(requests) AS requests, MAX(last_seen) AS ts FROM bot_hits WHERE ${where}
+     GROUP BY bucket, bot, category, hostname, path`,
+  ).bind(...params).all<BotRow>();
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const byRequests = (k?: 'bot' | 'path') => (a: Rollup, b: Rollup) => b.requests - a.requests || (k ? cmp(a[k] as string, b[k] as string) : 0);
+  const byBucket = (a: Rollup, b: Rollup) => cmp(a.bucket as string, b.bucket as string);
+  const pages = rollup(rows, ['path']).sort(byRequests('path')).slice(0, 100);
+  const top = new Set(pages.map(p => p.path));
+  return c.json({
+    range,
+    labels: bucketLabels(range, offset),
+    pageTraffic: rollup(rows.filter(r => top.has(r.path)), ['bucket', 'path']).sort(byBucket),
+    traffic: rollup(rows, ['bucket', 'bot', 'category']).sort(byBucket),
+    pageBots: rollup(rows, ['hostname', 'path', 'bot', 'category']).sort(byRequests()).slice(0, 1000),
+    total: { requests: rows.reduce((n, r) => n + r.requests, 0), bots: new Set(rows.map(r => r.bot)).size },
+    bots: rollup(rows, ['bot', 'category']).sort(byRequests('bot')).slice(0, 100),
+    pages,
+    recent: rollup(rows, ['bot', 'category', 'hostname', 'path'], true).sort((a, b) => (b.ts as number) - (a.ts as number)).slice(0, 30),
+  });
+}
+
+type BotRow = { bucket: string; bot: string; category: string; hostname: string; path: string; requests: number; ts: number };
+type Rollup = Record<string, string | number> & { requests: number };
+
+/** Sums requests over rows sharing `keys`, keeping the latest `ts` too when asked (like GROUP BY with SUM/MAX). */
+function rollup(rows: BotRow[], keys: (keyof BotRow)[], latest = false): Rollup[] {
+  const out = new Map<string, Rollup>();
+  for (const r of rows) {
+    const id = keys.map(k => r[k]).join('\0');
+    const cur = out.get(id);
+    if (!cur) out.set(id, { ...Object.fromEntries(keys.map(k => [k, r[k]])), ...(latest && { ts: r.ts }), requests: r.requests });
+    else {
+      cur.requests += r.requests;
+      if (latest) cur.ts = Math.max(cur.ts as number, r.ts);
+    }
+  }
+  return [...out.values()];
 }
