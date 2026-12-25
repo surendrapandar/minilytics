@@ -111,7 +111,10 @@ export interface BreakdownRow {
   visitors: number;
   pageviews?: number;
   revenue: number;
+  /** Everyone who paid in the period, renewals included. */
   customers: number;
+  /** Those whose first purchase was in the period: what the conversion rate counts. */
+  newCustomers: number;
   extra?: string | null;
 }
 

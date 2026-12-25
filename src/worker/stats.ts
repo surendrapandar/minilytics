@@ -318,7 +318,10 @@ export interface BreakdownRow {
   visitors: number;
   pageviews?: number;
   revenue: number;
+  /** Everyone who paid in the period, renewals included. */
   customers: number;
+  /** Those whose first purchase was in the period: what the conversion rate counts, as in the overview. */
+  newCustomers: number;
   icon?: string | null;
   extra?: string | null;
 }
@@ -350,7 +353,8 @@ export async function breakdown(ctx: Ctx, dim: string, limit = 100): Promise<Bre
       db
         .prepare(
           `SELECT ${col} AS label, SUM(p.amount) AS revenue,
-                  COUNT(DISTINCT CASE WHEN p.kind = 'payment' THEN COALESCE(p.visitor_id, p.id) END) AS customers
+                  COUNT(DISTINCT CASE WHEN p.kind = 'payment' THEN COALESCE(p.visitor_id, p.id) END) AS customers,
+                  COUNT(DISTINCT CASE WHEN p.kind = 'payment' AND p.renewal = 0 THEN COALESCE(p.visitor_id, p.id) END) AS new_customers
            FROM ${payJoin.sql} GROUP BY label`,
         )
         .bind(...payJoin.params),
@@ -379,10 +383,10 @@ export async function breakdown(ctx: Ctx, dim: string, limit = 100): Promise<Bre
       db
         .prepare(
           `WITH payers AS MATERIALIZED (
-             SELECT visitor_id, SUM(amount) AS amount FROM payments
+             SELECT visitor_id, SUM(amount) AS amount, MAX(kind = 'payment' AND renewal = 0) AS is_new FROM payments
              WHERE site_id = ? AND ts >= ? AND ts < ? AND visitor_id IS NOT NULL GROUP BY visitor_id
            ), did AS MATERIALIZED (
-             SELECT DISTINCT ${ev.label} AS label, b.visitor_id, b.amount
+             SELECT DISTINCT ${ev.label} AS label, b.visitor_id, b.amount, b.is_new
              FROM payers b
              CROSS JOIN sessions s INDEXED BY sessions_visitor
              CROSS JOIN events e INDEXED BY events_session
@@ -390,7 +394,7 @@ export async function breakdown(ctx: Ctx, dim: string, limit = 100): Promise<Bre
                AND e.site_id = ? AND e.session_id = s.id AND e.visitor_id = b.visitor_id
                AND ${ev.where} AND e.ts >= ? AND e.ts < ?${f.sql}
            )
-           SELECT label, SUM(amount) AS revenue, COUNT(*) AS customers FROM did GROUP BY label`,
+           SELECT label, SUM(amount) AS revenue, COUNT(*) AS customers, SUM(is_new) AS new_customers FROM did GROUP BY label`,
         )
         .bind(ctx.site.id, from, to, ctx.site.id, ctx.site.id, from, to, ...f.params),
     ]);
@@ -408,11 +412,12 @@ function merge(visits: any[], revenue: any[]): BreakdownRow[] {
     pageviews: v.pageviews ?? undefined,
     revenue: rev.get(v.label)?.revenue ?? 0,
     customers: rev.get(v.label)?.customers ?? 0,
+    newCustomers: rev.get(v.label)?.new_customers ?? 0,
     extra: v.extra ?? null,
   }));
   // Sources that made money but had no visits in this period (paid later) still show up.
   const seen = new Set(visits.map((v) => v.label));
-  for (const r of revenue) if (!seen.has(r.label)) rows.push({ label: r.label, visitors: 0, revenue: r.revenue, customers: r.customers });
+  for (const r of revenue) if (!seen.has(r.label)) rows.push({ label: r.label, visitors: 0, revenue: r.revenue, customers: r.customers, newCustomers: r.new_customers });
   return rows;
 }
 
