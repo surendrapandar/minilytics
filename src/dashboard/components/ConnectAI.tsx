@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { Code, CopyField } from './Copy';
 import { Modal } from './Modal';
+import { ASSISTANTS, AssistantLogo, assistantFor, type Assistant } from './AssistantLogos';
 
 interface Grant {
   id: string;
@@ -11,8 +12,8 @@ interface Grant {
   last_used_at: number | null;
 }
 
-const CLIENTS = ['Claude', 'ChatGPT', 'Claude Code', 'Cursor', 'Other'] as const;
-type Client = (typeof CLIENTS)[number];
+const CLIENTS: Assistant[] = ['Claude', 'ChatGPT', 'Claude Code', 'Cursor', 'Other'];
+type Client = Assistant;
 
 const EXAMPLES = [
   'Which traffic sources made me the most money this month?',
@@ -80,15 +81,31 @@ export function ConnectAI({ open, onClose }: { open: boolean; onClose: () => voi
       <label className="label mt-5">MCP server URL</label>
       <CopyField value={url} />
 
-      <div className="tabs mt-5 flex-wrap">
-        {CLIENTS.map((c) => (
-          <button key={c} className={`tab ${client === c ? 'tab-active' : ''}`} onClick={() => setClient(c)}>
-            {c}
-          </button>
-        ))}
+      <label className="label mt-5">Your assistant</label>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="Your assistant">
+        {CLIENTS.map((c) => {
+          const active = client === c;
+          const color = ASSISTANTS[c].color;
+          return (
+            <button
+              key={c}
+              role="radio"
+              aria-checked={active}
+              onClick={() => setClient(c)}
+              className={`flex flex-col items-center gap-2 rounded-xl border px-2 py-3 text-xs font-medium transition ${
+                active ? 'text-zinc-900' : 'border-zinc-200 text-zinc-500 hover:border-zinc-300 hover:text-zinc-900'
+              }`}
+              // The brand colour outlines and tints the picked one (a light ~10% wash reads on both themes).
+              style={active ? { borderColor: color, background: `${color}1a`, boxShadow: `0 0 0 1px ${color}` } : undefined}
+            >
+              <AssistantLogo assistant={c} size={32} />
+              {c}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="mt-4 space-y-3 text-sm text-stone-600">
+      <div className="mt-4 space-y-3 border-l-2 pl-4 text-sm text-stone-600" style={{ borderColor: ASSISTANTS[client].color }}>
         {client === 'Claude' && (
           <ol className="list-decimal space-y-1.5 pl-5">
             <li>
@@ -185,6 +202,7 @@ export function ConnectAI({ open, onClose }: { open: boolean; onClose: () => voi
           <ul className="mt-2 divide-y divide-stone-100 rounded-xl border border-stone-200">
             {grants.map((g) => (
               <li key={g.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                <AssistantLogo assistant={assistantFor(g.name) ?? 'Other'} size={22} />
                 <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${g.type === 'app' ? 'bg-sky-50 text-sky-700' : 'bg-stone-100 text-stone-600'}`}>
                   {g.type === 'app' ? 'App' : 'Token'}
                 </span>
