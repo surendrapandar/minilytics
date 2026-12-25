@@ -328,12 +328,15 @@ function newSession(
 
   return [
     db.prepare('INSERT OR IGNORE INTO visitors (site_id, id, first_seen) VALUES (?, ?, ?)').bind(site.id, body.vid, now),
+    // The first pageview is counted in the insert itself: a separate UPDATE costs one more D1 row written per visit.
+    // When two first events race (pageview + goal), the loser finds the row there and only adds its own pageview.
     db
       .prepare(
-        `INSERT OR IGNORE INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, pageviews, hostname, entry_page, exit_page,
+        `INSERT INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, pageviews, hostname, entry_page, exit_page,
           referrer, referrer_domain, source, channel, utm_source, utm_medium, utm_campaign, utm_term, utm_content, ref,
           country, region, city, browser, os, device, lat, lon)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (site_id, id) DO UPDATE SET pageviews = pageviews + 1 WHERE excluded.pageviews > 0`,
       )
       .bind(
         site.id,
@@ -341,6 +344,7 @@ function newSession(
         body.vid,
         now,
         now,
+        pageviews,
         stripWww(url.hostname),
         path,
         path,
@@ -363,9 +367,5 @@ function newSession(
         geo.lat,
         geo.lon,
       ),
-    // Separate statement so concurrent first events (pageview + goal racing) never double count.
-    ...(pageviews
-      ? [db.prepare('UPDATE sessions SET pageviews = pageviews + 1 WHERE site_id = ? AND id = ?').bind(site.id, body.sid)]
-      : []),
   ];
 }
