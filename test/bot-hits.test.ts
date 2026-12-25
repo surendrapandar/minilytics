@@ -115,7 +115,7 @@ describe('bot hit counters', () => {
     for (const r of reads) expect(r.plan.join(' ')).toMatch(/SEARCH bot_hits USING PRIMARY KEY \(site_id=\? AND slot>\? AND slot<\?\)/);
   });
 
-  it('read the range once and answer what the old per-section queries answered', async () => {
+  it('read the range three times, not eight, and answer what the old per-section queries answered', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.UTC(2026, 11, 21, 12, 0));
     const now = Date.now();
@@ -130,7 +130,8 @@ describe('bot hit counters', () => {
     }
     plans.length = 0;
     const s = await stats('period=30d&bot_group=training');
-    expect(plans.filter(p => p.sql.includes('FROM bot_hits'))).toHaveLength(1);
+    expect(plans.filter(p => p.sql.includes('FROM bot_hits'))).toHaveLength(3);
+    expect(plans.flatMap(p => p.plan).filter(d => /bot_hits/.test(d))).toHaveLength(3);
     expect(s.pages.length).toBeGreaterThan(20);
 
     const from = s.range.from, to = s.range.to;
@@ -143,6 +144,10 @@ describe('bot hit counters', () => {
     expect(canon(s.recent)).toEqual(canon(q(`SELECT MAX(last_seen) AS ts, bot, category, hostname, path, SUM(requests) AS requests FROM bot_hits WHERE ${w}
       GROUP BY bot, category, hostname, path ORDER BY ts DESC LIMIT 30`)));
     expect(canon(s.pageBots)).toEqual(canon(q(`SELECT hostname, path, bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${w} GROUP BY hostname, path, bot, category`)));
+    const bucket = "strftime('%Y-%m-%d', (slot + 19800000) / 1000, 'unixepoch')";
+    expect(canon(s.traffic)).toEqual(canon(q(`SELECT ${bucket} AS bucket, bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${w} GROUP BY 1, bot, category`)));
+    expect(canon(s.pageTraffic)).toEqual(canon(q(`SELECT ${bucket} AS bucket, path, SUM(requests) AS requests FROM bot_hits WHERE ${w}
+      AND path IN (SELECT path FROM bot_hits WHERE ${w} GROUP BY path ORDER BY SUM(requests) DESC, path LIMIT 100) GROUP BY 1, path`)));
     const days = (a: any[]) => a.reduce((m, r) => m + r.requests, 0);
     expect(days(s.traffic)).toBe(s.total.requests);
     expect(new Set(s.pageTraffic.map((r: any) => r.path))).toEqual(new Set(s.pages.map((r: any) => r.path)));

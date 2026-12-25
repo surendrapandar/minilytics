@@ -176,44 +176,44 @@ export async function botStats(c: Context<AppEnv>) {
   }
   const offset = tzOffset(site.timezone, range.to);
   const bucket = bucketSql('slot', range.granularity, offset);
-  // One scan of the range, rolled up here: D1 bills every row each query reads, and seven queries over the same
-  // range read it eight times (the free plan's 5M daily rows ran out on a few dozen dashboard loads).
-  const { results: rows } = await c.env.DB.prepare(
-    `SELECT ${bucket} AS bucket, bot, category, hostname, path, SUM(requests) AS requests, MAX(last_seen) AS ts FROM bot_hits WHERE ${where}
-     GROUP BY bucket, bot, category, hostname, path`,
-  ).bind(...params).all<BotRow>();
-  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const byRequests = (k?: 'bot' | 'path') => (a: Rollup, b: Rollup) => b.requests - a.requests || (k ? cmp(a[k] as string, b[k] as string) : 0);
-  const byBucket = (a: Rollup, b: Rollup) => cmp(a.bucket as string, b.bucket as string);
-  const pages = rollup(rows, ['path']).sort(byRequests('path')).slice(0, 100);
-  const top = new Set(pages.map(p => p.path));
+  // D1 bills every row a query reads, so the range is scanned three times instead of once per section. Lists are cut
+  // to size in SQL, not here: sending every row to the Worker would run out of CPU time (10 ms on the free plan).
+  const [lists, traffic] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `WITH g AS MATERIALIZED (SELECT hostname, path, bot, category, SUM(requests) AS requests, MAX(last_seen) AS ts FROM bot_hits WHERE ${where}
+         GROUP BY hostname, path, bot, category)
+       SELECT * FROM (SELECT 'pages' AS list, NULL AS hostname, path, NULL AS bot, NULL AS category, SUM(requests) AS requests, NULL AS ts FROM g
+         GROUP BY path ORDER BY requests DESC, path LIMIT 100)
+       UNION ALL SELECT * FROM (SELECT 'recent', hostname, path, bot, category, requests, ts FROM g ORDER BY ts DESC LIMIT 30)
+       UNION ALL SELECT * FROM (SELECT 'pageBots', hostname, path, bot, category, requests, NULL FROM g
+         ORDER BY requests DESC, path, bot, hostname LIMIT 1000)`,
+    ).bind(...params),
+    c.env.DB.prepare(`SELECT ${bucket} AS bucket, bot, category, SUM(requests) AS requests FROM bot_hits WHERE ${where} GROUP BY bucket, bot, category ORDER BY bucket`).bind(...params),
+  ]);
+  const rows = lists.results as ListRow[];
+  const pages = rows.filter(r => r.list === 'pages').map(({ path, requests }) => ({ path, requests }));
+  const recent = rows.filter(r => r.list === 'recent').map(({ list, ...r }) => r);
+  const pageBots = rows.filter(r => r.list === 'pageBots').map(({ list, ts, ...r }) => r);
+  const pageTraffic = pages.length
+    ? (await c.env.DB.prepare(
+        `SELECT ${bucket} AS bucket, path, SUM(requests) AS requests FROM bot_hits WHERE ${where}
+         AND path IN (SELECT value FROM json_each(?)) GROUP BY bucket, path ORDER BY bucket`,
+      ).bind(...params, JSON.stringify(pages.map(p => p.path))).all()).results
+    : [];
+  // Totals per bot are the traffic rows added up. There are only a few dozen bot labels (classifyBot).
+  const bots = new Map<string, { bot: string; category: string; requests: number }>();
+  for (const r of traffic.results as { bot: string; category: string; requests: number }[]) {
+    const k = `${r.bot}\n${r.category}`;
+    const cur = bots.get(k);
+    if (cur) cur.requests += r.requests;
+    else bots.set(k, { bot: r.bot, category: r.category, requests: r.requests });
+  }
+  const byBot = [...bots.values()].sort((a, b) => b.requests - a.requests || (a.bot < b.bot ? -1 : 1));
   return c.json({
-    range,
-    labels: bucketLabels(range, offset),
-    pageTraffic: rollup(rows.filter(r => top.has(r.path)), ['bucket', 'path']).sort(byBucket),
-    traffic: rollup(rows, ['bucket', 'bot', 'category']).sort(byBucket),
-    pageBots: rollup(rows, ['hostname', 'path', 'bot', 'category']).sort(byRequests()).slice(0, 1000),
-    total: { requests: rows.reduce((n, r) => n + r.requests, 0), bots: new Set(rows.map(r => r.bot)).size },
-    bots: rollup(rows, ['bot', 'category']).sort(byRequests('bot')).slice(0, 100),
-    pages,
-    recent: rollup(rows, ['bot', 'category', 'hostname', 'path'], true).sort((a, b) => (b.ts as number) - (a.ts as number)).slice(0, 30),
+    range, labels: bucketLabels(range, offset), pageTraffic, traffic: traffic.results, pageBots,
+    total: { requests: byBot.reduce((n, r) => n + r.requests, 0), bots: new Set(byBot.map(r => r.bot)).size },
+    bots: byBot, pages, recent,
   });
 }
 
-type BotRow = { bucket: string; bot: string; category: string; hostname: string; path: string; requests: number; ts: number };
-type Rollup = Record<string, string | number> & { requests: number };
-
-/** Sums requests over rows sharing `keys`, keeping the latest `ts` too when asked (like GROUP BY with SUM/MAX). */
-function rollup(rows: BotRow[], keys: (keyof BotRow)[], latest = false): Rollup[] {
-  const out = new Map<string, Rollup>();
-  for (const r of rows) {
-    const id = keys.map(k => r[k]).join('\0');
-    const cur = out.get(id);
-    if (!cur) out.set(id, { ...Object.fromEntries(keys.map(k => [k, r[k]])), ...(latest && { ts: r.ts }), requests: r.requests });
-    else {
-      cur.requests += r.requests;
-      if (latest) cur.ts = Math.max(cur.ts as number, r.ts);
-    }
-  }
-  return [...out.values()];
-}
+type ListRow = { list: 'pages' | 'recent' | 'pageBots'; hostname: string | null; path: string; bot: string | null; category: string | null; requests: number; ts: number | null };
