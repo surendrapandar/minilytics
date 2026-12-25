@@ -290,6 +290,17 @@ const SESSION_DIMS: Record<string, string> = {
   referrer: 's.referrer',
 };
 
+/**
+ * Dimensions read from events. Goals and exit links are a small share of events, so they have their own partial index
+ * (events_actions); SQLite only uses it when the query repeats the index's condition word for word.
+ */
+const ACTIONS = "e.type IN ('goal', 'outbound')";
+const EVENT_DIMS: Record<string, { label: string; where: string }> = {
+  page: { label: 'e.path', where: "e.type = 'pageview'" },
+  goal: { label: 'e.name', where: `e.type = 'goal' AND ${ACTIONS}` },
+  exit_link: { label: 'e.name', where: `e.type = 'outbound' AND ${ACTIONS}` },
+};
+
 export interface BreakdownRow {
   label: string | null;
   visitors: number;
@@ -335,52 +346,41 @@ export async function breakdown(ctx: Ctx, dim: string, limit = 100): Promise<Bre
     return merge(v.results as any[], r.results as any[]);
   }
 
-  if (dim === 'page') {
+  // Pages count pageviews by path; goals and exit links count those events by name.
+  const ev = EVENT_DIMS[dim];
+  if (ev) {
     const f = filterSql(ctx.filters);
     const join = hasFilters(ctx.filters) ? 'JOIN sessions s ON s.site_id = e.site_id AND s.id = e.session_id' : '';
-    const params = [ctx.site.id, ctx.range.from, ctx.range.to, ...f.params];
-    const base = `FROM events e ${join} WHERE e.site_id = ? AND e.type = 'pageview' AND e.ts >= ? AND e.ts < ?${f.sql}`;
+    const { from, to } = ctx.range;
     const [v, r] = await db.batch([
       db
         .prepare(
-          `SELECT e.path AS label, COUNT(DISTINCT e.visitor_id) AS visitors, COUNT(*) AS pageviews ${base}
+          `SELECT ${ev.label} AS label, COUNT(DISTINCT e.visitor_id) AS visitors, COUNT(*) AS pageviews
+           FROM events e ${join} WHERE e.site_id = ? AND ${ev.where} AND e.ts >= ? AND e.ts < ?${f.sql}
            GROUP BY label ORDER BY visitors DESC LIMIT ${lim}`,
         )
-        .bind(...params),
-      // Revenue from customers who viewed the page during the period.
+        .bind(ctx.site.id, from, to, ...f.params),
+      // Revenue from customers who viewed the page (or completed the goal) during the period. It starts from the few
+      // who paid and looks up only their events: reading every event of the period and then keeping the payers' is
+      // ~20 times the rows. CROSS JOIN and INDEXED BY pin that order, because D1 has no statistics to choose it from
+      // and the wrong plan reads millions of rows.
       db
         .prepare(
-          `SELECT pv.label, SUM(p.amount) AS revenue, COUNT(DISTINCT p.visitor_id) AS customers
-           FROM (SELECT DISTINCT e.path AS label, e.visitor_id ${base}) pv
-           JOIN payments p ON p.site_id = ? AND p.visitor_id = pv.visitor_id AND p.ts >= ? AND p.ts < ?
-           GROUP BY pv.label`,
+          `WITH payers AS MATERIALIZED (
+             SELECT visitor_id, SUM(amount) AS amount FROM payments
+             WHERE site_id = ? AND ts >= ? AND ts < ? AND visitor_id IS NOT NULL GROUP BY visitor_id
+           ), did AS MATERIALIZED (
+             SELECT DISTINCT ${ev.label} AS label, b.visitor_id, b.amount
+             FROM payers b
+             CROSS JOIN sessions s INDEXED BY sessions_visitor
+             CROSS JOIN events e INDEXED BY events_session
+             WHERE s.site_id = ? AND s.visitor_id = b.visitor_id
+               AND e.site_id = ? AND e.session_id = s.id AND e.visitor_id = b.visitor_id
+               AND ${ev.where} AND e.ts >= ? AND e.ts < ?${f.sql}
+           )
+           SELECT label, SUM(amount) AS revenue, COUNT(*) AS customers FROM did GROUP BY label`,
         )
-        .bind(...params, ctx.site.id, ctx.range.from, ctx.range.to),
-    ]);
-    return merge(v.results as any[], r.results as any[]);
-  }
-
-  if (dim === 'exit_link' || dim === 'goal') {
-    const type = dim === 'goal' ? 'goal' : 'outbound';
-    const f = filterSql(ctx.filters);
-    const join = hasFilters(ctx.filters) ? 'JOIN sessions s ON s.site_id = e.site_id AND s.id = e.session_id' : '';
-    const params = [ctx.site.id, type, ctx.range.from, ctx.range.to, ...f.params];
-    const base = `FROM events e ${join} WHERE e.site_id = ? AND e.type = ? AND e.ts >= ? AND e.ts < ?${f.sql}`;
-    const [v, r] = await db.batch([
-      db
-        .prepare(
-          `SELECT e.name AS label, COUNT(DISTINCT e.visitor_id) AS visitors, COUNT(*) AS pageviews ${base}
-           GROUP BY label ORDER BY visitors DESC LIMIT ${lim}`,
-        )
-        .bind(...params),
-      db
-        .prepare(
-          `SELECT g.label, SUM(p.amount) AS revenue, COUNT(DISTINCT p.visitor_id) AS customers
-           FROM (SELECT DISTINCT e.name AS label, e.visitor_id ${base}) g
-           JOIN payments p ON p.site_id = ? AND p.visitor_id = g.visitor_id AND p.ts >= ? AND p.ts < ?
-           GROUP BY g.label`,
-        )
-        .bind(...params, ctx.site.id, ctx.range.from, ctx.range.to),
+        .bind(ctx.site.id, from, to, ctx.site.id, ctx.site.id, from, to, ...f.params),
     ]);
     return merge(v.results as any[], r.results as any[]);
   }
