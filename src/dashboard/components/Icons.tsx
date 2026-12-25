@@ -1,12 +1,82 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Glyph, type GlyphName } from './Glyph';
 import { persona } from '../../shared/names';
 import { domainForSource } from '../../shared/sources';
 import { flag } from '../lib/format';
 
+const duckDuckGoFavicon = (domain: string) => `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`;
+/**
+ * Google's favicon service, at the address google.com/s2/favicons redirects to. Skipping that redirect saves a
+ * round trip per icon, and it is only cached for 30 minutes (the icon itself for a week): reopening the app after
+ * a break redid it for every favicon. google.com/s2 stays as a fallback should this address ever change.
+ */
+// The site's address goes in as Google's redirect writes it, `http://` and slashes unescaped: escaped, it is not found.
+const googleFavicon = (domain: string) =>
+  `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://${encodeURIComponent(domain).replace(/%2F/gi, '/')}&size=64`;
+const googleRedirectFavicon = (domain: string) => `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
+
+/**
+ * Neither service says when it doesn't know a site: both send a placeholder image the browser shows like any
+ * other (and allow no script to read the status). Their sizes give it away: DuckDuckGo's is always 48×48,
+ * Google's 16×16.
+ */
+const DUCKDUCKGO_PLACEHOLDER = 48;
+const GOOGLE_PLACEHOLDER = 16;
+
+/**
+ * Whether DuckDuckGo's 48×48 answer is a real favicon (many .ico files hold a 48px frame) or its placeholder.
+ * An <object> fires `error` on the placeholder's 404 where an <img> doesn't, in Safari as in Chrome; the icon
+ * is already in the browser cache, so it answers in a few milliseconds. Asked once per domain.
+ */
+const duckDuckGoChecks = new Map<string, Promise<boolean>>();
+function duckDuckGoKnows(domain: string): Promise<boolean> {
+  let check = duckDuckGoChecks.get(domain);
+  if (!check) {
+    check = new Promise<boolean>((resolve) => {
+      const probe = document.createElement('object');
+      const done = (known: boolean) => {
+        clearTimeout(timeout);
+        probe.remove();
+        resolve(known);
+      };
+      const timeout = setTimeout(() => done(false), 3000);
+      probe.type = 'image/x-icon';
+      probe.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none';
+      probe.setAttribute('aria-hidden', 'true');
+      probe.onload = () => done(true);
+      probe.onerror = () => done(false);
+      probe.data = duckDuckGoFavicon(domain);
+      document.body.appendChild(probe);
+    });
+    duckDuckGoChecks.set(domain, check);
+  }
+  return check;
+}
+
+type FaviconSource = 'duckduckgo' | 'google' | 'google-redirect' | 'none';
+const FAVICON_URL: Record<Exclude<FaviconSource, 'none'>, (domain: string) => string> = {
+  duckduckgo: duckDuckGoFavicon,
+  google: googleFavicon,
+  'google-redirect': googleRedirectFavicon,
+};
+
+/**
+ * A domain's favicon. DuckDuckGo first: its cache picks up a changed favicon sooner than Google's. A 48×48
+ * answer may be its placeholder or a real 48px icon: if duckDuckGoKnows says placeholder, Google's is shown
+ * instead; a 16×16 one from Google as well means neither knows the site. A page (google.com/chrome, for the Chrome logo) goes to Google only.
+ * Google's icon is fetched alongside DuckDuckGo's, so switching costs no extra wait. Not lazy: the icons weigh
+ * about 1 KB and lazy loading held back even those on screen. The image stays hidden until it passes, so a
+ * placeholder never flashes.
+ */
 export function Favicon({ domain, size = 18, fallback }: { domain?: string | null; size?: number; fallback?: ReactNode }) {
-  const [broken, setBroken] = useState(false);
-  if (!domain || broken) {
+  const first: FaviconSource = domain?.includes('/') ? 'google' : 'duckduckgo';
+  const [state, setState] = useState<{ domain: string; source: FaviconSource; shown: boolean } | null>(null);
+  const current = domain && state?.domain === domain ? state : domain ? { domain, source: first, shown: false } : null;
+  // Google's icon in the browser cache while DuckDuckGo answers, in case it's needed.
+  useEffect(() => {
+    if (domain && first === 'duckduckgo') new Image().src = googleFavicon(domain);
+  }, [domain, first]);
+  if (!current || current.source === 'none') {
     return (
       <span
         className="inline-flex shrink-0 items-center justify-center rounded text-stone-400"
@@ -16,15 +86,27 @@ export function Favicon({ domain, size = 18, fallback }: { domain?: string | nul
       </span>
     );
   }
+  const { source } = current;
+  const next = (to: FaviconSource) => setState({ domain: current.domain, source: to, shown: false });
   return (
     <img
-      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
+      key={source}
+      src={FAVICON_URL[source](current.domain)}
       width={size}
       height={size}
       className="shrink-0 rounded"
+      style={current.shown ? undefined : { visibility: 'hidden' }}
       alt=""
-      loading="lazy"
-      onError={() => setBroken(true)}
+      decoding="async"
+      onLoad={(e) => {
+        const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+        if (source === 'duckduckgo' && w === DUCKDUCKGO_PLACEHOLDER && h === DUCKDUCKGO_PLACEHOLDER) {
+          void duckDuckGoKnows(current.domain).then((known) => (known ? setState({ ...current, shown: true }) : next('google')));
+        }
+        else if (source !== 'duckduckgo' && first === 'duckduckgo' && w === GOOGLE_PLACEHOLDER && h === GOOGLE_PLACEHOLDER) next('none');
+        else setState({ ...current, shown: true });
+      }}
+      onError={() => next(source === 'duckduckgo' ? 'google' : source === 'google' ? 'google-redirect' : 'none')}
     />
   );
 }

@@ -39,7 +39,8 @@ app.use('*', async (c, next) => {
   } else {
     // The dashboard can't be framed by another site (clickjacking).
     c.header('X-Frame-Options', 'DENY');
-    c.header('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+    // <object> only for DuckDuckGo's favicons: the dashboard tells its placeholder from a real icon with one (see Favicon).
+    c.header('Content-Security-Policy', "frame-ancestors 'none'; object-src https://icons.duckduckgo.com; base-uri 'self'");
   }
 });
 

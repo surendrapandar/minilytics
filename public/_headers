@@ -1,10 +1,11 @@
 # Every static file. The dashboard can't be framed by other sites (clickjacking); nothing is MIME-sniffed.
 # No script/style restrictions here: the app uses an inline theme script, map tiles and Google avatars.
+# <object> only for DuckDuckGo's favicons: the dashboard tells its placeholder from a real icon with one.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
-  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+  Content-Security-Policy: frame-ancestors 'none'; object-src https://icons.duckduckgo.com; base-uri 'self'
 
 /js/script.js
   Access-Control-Allow-Origin: *
