@@ -38,8 +38,6 @@ export interface Site {
   razorpay_filter_ids?: string | null;
   share_token?: string | null;
   created_at: number;
-  visitors24h?: number;
-  online?: number;
 }
 
 export interface SiteSpark {
