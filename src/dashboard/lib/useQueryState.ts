@@ -23,7 +23,7 @@ function fromUrl(): Query | null {
 }
 
 /** No view in the URL means a fresh visit: fall back to the last view used on this site. */
-function read(siteId: string): Query {
+export function readQuery(siteId: string): Query {
   const saved = loadPref<Query>(storeKey(siteId), DEFAULT);
   return fromUrl() ?? { ...DEFAULT, ...saved, filters: saved.filters ?? {} };
 }
@@ -40,13 +40,13 @@ function writeUrl(q: Query) {
 }
 
 export function useQueryState(siteId: string) {
-  const [q, setQ] = useState<Query>(() => read(siteId));
+  const [q, setQ] = useState<Query>(() => readQuery(siteId));
 
   // Reflect a restored view in the URL so it can be refreshed or shared.
   useEffect(() => writeUrl(q), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const on = () => setQ(read(siteId));
+    const on = () => setQ(readQuery(siteId));
     window.addEventListener('popstate', on);
     return () => window.removeEventListener('popstate', on);
   }, [siteId]);

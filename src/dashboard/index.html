@@ -66,6 +66,12 @@
       }
     </script>
     <script>
+      // Ask who is signed in while the app is still downloading; App.tsx picks the answer up.
+      if (!/^\/(terms|privacy|refund|share)\b/.test(location.pathname)) {
+        window.mlMe = fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; });
+      }
+    </script>
+    <script>
       // Paint dark at once if the app was dark last time (App.tsx records it), instead of light until the
       // session is known. Visitors who never signed in have no record and keep the light homepage.
       try { if (localStorage.getItem('ml_dark') === '1') document.documentElement.classList.add('dark'); } catch (e) {}

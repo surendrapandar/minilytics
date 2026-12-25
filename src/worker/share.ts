@@ -1,9 +1,8 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Site } from './env';
 import { botStats } from './bots';
-import { convertForeignPayments } from './fx';
 import { randomId } from './lib/crypto';
-import { breakdown, funnel, makeCtx, overview, realtime } from './stats';
+import { breakdown, convertedOverview, funnel, makeCtx, realtime } from './stats';
 
 /**
  * Public, read-only dashboards: /share/<token> in the app, /api/share/<token>/* here.
@@ -55,8 +54,7 @@ const site = (c: Context<AppEnv>) => c.get('site');
 shareRoutes.get('/:token/site', (c) => c.json(sharedSite(site(c))));
 
 shareRoutes.get('/:token/overview', async (c) => {
-  await convertForeignPayments(c.env.DB, site(c)).catch(() => 0);
-  return c.json(anonymizeOverview(await overview(makeCtx(c), { compare: c.req.query('compare') === '1' })));
+  return c.json(anonymizeOverview(await convertedOverview(c)));
 });
 
 shareRoutes.get('/:token/breakdown', async (c) => {
