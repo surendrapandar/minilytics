@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { AppEnv, Site } from './env';
 import { bucketLabels, bucketSql, resolveRange, tzOffset, type Range } from './lib/time';
+import { convertForeignPayments } from './fx';
 import { currencyDecimals } from './payments';
 
 /** Filters that live on the session row (clicking a row in the dashboard adds one of these). */
@@ -266,6 +267,17 @@ export async function overview(ctx: Ctx, opts: { compare?: boolean } = {}) {
     online: (online.results[0] as { n: number }).n,
     series,
   };
+}
+
+/**
+ * The overview for a dashboard request, with payments still in another currency converted first (recorded before
+ * conversion existed, or while exchange rates were unreachable). There are almost never any, so the check runs
+ * alongside the overview rather than ahead of it, and the overview is read again only when something changed.
+ */
+export async function convertedOverview(c: Context<AppEnv>) {
+  const read = () => overview(makeCtx(c), { compare: c.req.query('compare') === '1' });
+  const [converted, first] = await Promise.all([convertForeignPayments(c.env.DB, c.get('site')).catch(() => 0), read()]);
+  return converted ? read() : first;
 }
 
 /** Session dimensions, keyed by the name the dashboard asks for. */

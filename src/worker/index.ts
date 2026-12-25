@@ -1,9 +1,9 @@
-import { Hono, type Context, type Next } from 'hono';
+import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { bodyLimit } from 'hono/body-limit';
 import { handleEvent } from './collect';
 import { forgetSite, type AppEnv, type Site } from './env';
-import { clearAuthFailures, clearSession, currentUser, getPasswordVersion, googleCallback, googleStart, hasStoredAdminPassword, isHosted, isSessionSecretStrong, MAX_FAILURES, MIN_PASSWORD_LENGTH, recordAuthAttempt, requireUser, setAdminPassword, setSession, siteAccessSql, SITE_ORDER, verifyAdminPassword } from './auth';
+import { clearAuthFailures, clearSession, currentUser, getPasswordVersion, googleCallback, googleStart, hasStoredAdminPassword, isHosted, isSessionSecretStrong, MAX_FAILURES, MIN_PASSWORD_LENGTH, recordAuthAttempt, requireSite, requireUser, setAdminPassword, setSession, siteAccessSql, SITE_ORDER, verifyAdminPassword } from './auth';
 import { billingWebhook, checkout, planInfo } from './billing';
 import { passwordsMatch, randomId } from './lib/crypto';
 import { handleDodoWebhook, handleGoalApi, handlePaymentApi, handleStripeWebhook, learnDodoProducts, rematchPayments } from './payments';
@@ -12,7 +12,7 @@ import { mcpOther, mcpPost } from './mcp';
 import { authorizePage, authorizeSubmit, authServerMetadata, protectedResourceMetadata, registerClient, revoke, token } from './oauth';
 import { createPersonalToken, listTokens, revokeGrant } from './tokens';
 import { convertForeignPayments, getRate } from './fx';
-import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
+import { breakdown, convertedOverview, customers, funnel, makeCtx, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 import { handleClearDatafastImport, handleImportBatch } from './importer';
 import { handlePolarImport, handlePolarWebhook } from './polar';
 import { handleRazorpayWebhook } from './razorpay';
@@ -200,19 +200,8 @@ app.get('/api/billing/checkout', requireUser, checkout);
 // ---------- dashboard API (login required)
 
 app.use('/api/sites', requireUser);
-app.use('/api/sites/*', requireUser);
-
-const loadSite = async (c: Context<AppEnv>, next: Next) => {
-  const access = siteAccessSql(c.env, c.get('user'));
-  const site = await c.env.DB.prepare(`SELECT s.* FROM sites s WHERE s.id = ? AND ${access.sql}`)
-    .bind(c.req.param('id'), ...access.params)
-    .first<Site>();
-  if (!site) return c.json({ error: 'site not found' }, 404);
-  c.set('site', site);
-  await next();
-};
-app.use('/api/sites/:id', loadSite);
-app.use('/api/sites/:id/*', loadSite);
+// Also matches /api/sites/:id itself.
+app.use('/api/sites/:id/*', requireSite);
 
 function cleanDomain(input: string): string {
   return input
@@ -422,9 +411,7 @@ app.delete('/api/sites/:id/import/datafast', handleClearDatafastImport);
 // ---------- stats
 
 app.get('/api/sites/:id/overview', async (c) => {
-  // Payments recorded before conversion existed, or while exchange rates were unreachable.
-  await convertForeignPayments(c.env.DB, c.get('site')).catch(() => 0);
-  return c.json(await overview(makeCtx(c), { compare: c.req.query('compare') === '1' }));
+  return c.json(await convertedOverview(c));
 });
 
 app.get('/api/sites/:id/breakdown', async (c) => {

@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, type Me } from './lib/api';
+import { clearCache } from './lib/cache';
+import { forgetMe, rememberedMe, rememberMe } from './lib/session';
 import { Billing } from './pages/Billing';
 import { Dashboard, SharedDashboard } from './pages/Dashboard';
 import { Landing } from './pages/Landing';
@@ -84,7 +86,7 @@ export function useMe() {
 
 export function App() {
   const path = usePath();
-  const [me, setMe] = useState<Me | null>(null);
+  const [me, setMe] = useState<Me | null>(rememberedMe);
   usePageMeta(path);
   const theme = useTheme();
   // The public homepage and legal pages stay light; only the app follows the theme.
@@ -102,14 +104,26 @@ export function App() {
   }, [dark, known]);
 
   const refresh = useCallback(async () => {
-    const r = await api<Me>('/api/auth/me').catch(() => ({ loggedIn: false, hosted: false, user: null }) as Me);
-    setMe(r);
-    return r;
+    // index.html already asked who is signed in, while this script was downloading. That answer is good for one use.
+    const early = window.mlMe;
+    window.mlMe = undefined;
+    const r = (await early?.catch(() => null)) ?? (await api<Me>('/api/auth/me').catch(() => null));
+    // Couldn't ask: carry on as the last known account (its requests will say so if the session is over).
+    const next: Me = r ?? rememberedMe() ?? { loggedIn: false, hosted: false, user: null };
+    if (r) {
+      // Numbers kept from another account, or from before the session ended, must not show.
+      const before = rememberedMe();
+      if (before && before.user?.id !== r.user?.id) clearCache();
+      if (r.loggedIn) rememberMe(r);
+      else forgetMe();
+    }
+    setMe(next);
+    return next;
   }, []);
 
   useEffect(() => {
     refresh();
-    const out = () => setMe((m) => (m ? { ...m, loggedIn: false, user: null } : m));
+    const out = () => (forgetMe(), setMe((m) => (m ? { ...m, loggedIn: false, user: null } : m)));
     window.addEventListener('ml:logout', out);
     return () => window.removeEventListener('ml:logout', out);
   }, [refresh]);
@@ -129,10 +143,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  if (!me) return null;
-
   const legal = LEGAL.exec(path);
   if (legal) return <Legal page={legal[1] as 'terms' | 'privacy' | 'refund'} />;
+
+  if (!me) return null;
 
   // Public dashboards open for anyone, signed in or not.
   if (share) return <SharedDashboard token={share[1]} />;
@@ -154,5 +168,10 @@ export function App() {
     const site = /^\/site\/([\w-]+)\/?$/.exec(path);
     page = settings ? <Settings siteId={settings[1]} /> : site ? <Dashboard siteId={site[1]} /> : <Sites />;
   }
-  return <MeContext.Provider value={{ me, refresh }}>{page}</MeContext.Provider>;
+  return (
+    // Keyed by account: nothing a page holds may carry over to another one.
+    <MeContext.Provider key={me.user?.id} value={{ me, refresh }}>
+      {page}
+    </MeContext.Provider>
+  );
 }

@@ -117,7 +117,11 @@ export function BotAnalytics() {
   const extra: Record<string, string> = { bot_group: active };
   if (selectedBots !== null) extra.bot_names = JSON.stringify((all?.bots ?? []).filter(b => selectedBots.includes(provider(b.bot))).map(b => b.bot));
   if (selectedPages !== null) extra.page_paths = JSON.stringify(selectedPages);
-  const { data, error, loading } = useApi<BotData>(all ? `${url}&${new URLSearchParams(extra)}` : null, reloadKey);
+  const { data, error, loading } = useApi<BotData>(
+    // Picking providers needs their crawlers' names from the first answer; otherwise both can be asked for together.
+    all || selectedBots === null ? `${url}&${new URLSearchParams(extra)}` : null,
+    reloadKey,
+  );
   const content = useMemo(() => {
     if (!data || !options) return null;
     const botTotals = new Map<string, number>();

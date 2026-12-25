@@ -176,20 +176,28 @@ export async function setAdminPassword(db: D1Database, password: string, pepper:
   return getPasswordVersion(db);
 }
 
-export async function currentUser(c: Context<AppEnv>): Promise<User | null> {
+/** The signed, unexpired session cookie, if any. Checks the signature only: nothing is read from the database yet. */
+async function readSession(c: Context<AppEnv>): Promise<{ subject: string; version: number } | null> {
   if (!c.env.SESSION_SECRET) return null;
   const value = await verifyToken(c.env.SESSION_SECRET, getCookie(c, AUTH_COOKIE));
   if (!value) return null;
   const parts = value.split('.');
   if (parts.length < 2) return null;
   if (Number(parts[parts.length - 1]) <= Date.now()) return null;
-  const subject = parts[0];
-  if (subject === 'admin' && !isHosted(c.env)) {
+  return { subject: parts[0], version: parts.length >= 3 ? Number(parts[1]) : 0 };
+}
+
+async function sessionUser(env: Env, session: { subject: string; version: number }): Promise<User | null> {
+  if (session.subject === 'admin' && !isHosted(env)) {
     // Sessions issued before a password change carry the old version (or none).
-    const tokenVersion = parts.length >= 3 ? Number(parts[1]) : 0;
-    if (tokenVersion !== (await getPasswordVersion(c.env.DB))) return null;
+    if (session.version !== (await getPasswordVersion(env.DB))) return null;
   }
-  return userFromSubject(c.env, subject);
+  return userFromSubject(env, session.subject);
+}
+
+export async function currentUser(c: Context<AppEnv>): Promise<User | null> {
+  const session = await readSession(c);
+  return session && sessionUser(c.env, session);
 }
 
 /** The subject a session or API token acts as: "admin" (self-hosted password) or "u:<userId>" (hosted Google). */
@@ -223,14 +231,37 @@ export const requireUser = async (c: Context<AppEnv>, next: Next) => {
   await next();
 };
 
-/** SQL that limits `sites s` to the ones this user may see. */
+/**
+ * Signed in, and allowed to see the site in the path. Both lookups go out together: one after the other they cost
+ * an extra trip to the database on every dashboard request. The site is only used once the user is known.
+ */
+export const requireSite = async (c: Context<AppEnv>, next: Next) => {
+  const session = await readSession(c);
+  if (!session) return c.json({ error: 'unauthorized' }, 401);
+  const [user, site] = await Promise.all([
+    sessionUser(c.env, session),
+    c.env.DB.prepare('SELECT * FROM sites WHERE id = ?').bind(c.req.param('id')).first<Site>(),
+  ]);
+  if (!user) return c.json({ error: 'unauthorized' }, 401);
+  if (!site || !canSeeSite(c.env, user, site)) return c.json({ error: 'site not found' }, 404);
+  c.set('user', user);
+  c.set('site', site);
+  await next();
+};
+
 /** How site lists are sorted: as arranged by the owner, then (not yet arranged) oldest first. */
 export const SITE_ORDER = 's.position IS NULL, s.position, s.created_at';
 
+/** SQL that limits `sites s` to the ones this user may see. canSeeSite() is the same rule for a site already read. */
 export function siteAccessSql(env: Env, user: User): { sql: string; params: unknown[] } {
   if (!isHosted(env)) return { sql: '1 = 1', params: [] };
   if (user.admin) return { sql: '(s.owner_id = ? OR s.owner_id IS NULL)', params: [user.id] };
   return { sql: 's.owner_id = ?', params: [user.id] };
+}
+
+export function canSeeSite(env: Env, user: User, site: Site): boolean {
+  if (!isHosted(env)) return true;
+  return site.owner_id == null ? user.admin : site.owner_id === user.id;
 }
 
 // ---------- Google sign-in (OAuth 2.0 authorization code flow)

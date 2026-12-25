@@ -14,6 +14,7 @@ import { currencyDecimals } from '../../shared/currency';
 import { api, greetName, type Site, type SiteSpark } from '../lib/api';
 import { fmtMoney, fmtNumber } from '../lib/format';
 import { useChartAnim, useCountUp } from '../lib/motion';
+import { preloadDashboard } from '../lib/panels';
 import { usePref } from '../lib/prefs';
 import { ThemeSegmented } from '../components/ThemeToggle';
 import { useApi } from '../lib/useApi';
@@ -44,16 +45,12 @@ export function Sites() {
   // period loads everything again.
   const [auto, setAuto] = useState(false);
   const { data: sites, loading: loadingSites, error: sitesError } = useApi<Site[]>('/api/sites', reloadKey);
-  const { data: raw, loading: loadingSparks, error: sparksError } = useApi<RawSpark[]>(`/api/sites-overview?period=${period}${auto ? '&prev=0' : ''}`, reloadKey);
-  const lastPrev = useRef(new Map<string, Pick<SiteSpark, 'prevVisitors' | 'prevRevenue'>>());
-  const sparks = useMemo<SiteSpark[] | null>(() => {
-    if (!raw) return null;
-    if (raw.every((s) => s.prevVisitors !== undefined)) {
-      lastPrev.current = new Map(raw.map((s) => [s.id, { prevVisitors: s.prevVisitors!, prevRevenue: s.prevRevenue! }]));
-      return raw as SiteSpark[];
-    }
-    return raw.map((s) => ({ ...s, ...(lastPrev.current.get(s.id) ?? { prevVisitors: 0, prevRevenue: 0 }) }));
-  }, [raw]);
+  const { data: raw, loading: loadingSparks, stale, error: sparksError } = useApi<RawSpark[]>(
+    `/api/sites-overview?period=${period}${auto ? '&prev=0' : ''}`,
+    reloadKey,
+    { key: `/api/sites-overview?period=${period}`, merge: keepPrevious },
+  );
+  const sparks = useMemo(() => raw?.map((s): SiteSpark => ({ ...s, prevVisitors: s.prevVisitors ?? 0, prevRevenue: s.prevRevenue ?? 0 })) ?? null, [raw]);
   const reload = () => (setAuto(false), setReloadKey((k) => k + 1));
   const pickPeriod = (p: string) => (setAuto(false), setPeriod(p));
   const loading = loadingSites || loadingSparks;
@@ -296,7 +293,7 @@ export function Sites() {
       )}
 
       {/* Cards rise in one after the other; the numbers dim while a new period loads. */}
-      <div className={`mt-8 grid grid-cols-1 gap-6 transition-opacity duration-300 sm:grid-cols-2 lg:grid-cols-3 ${loadingSparks && sparks ? 'opacity-50' : ''}`}>
+      <div className={`mt-8 grid grid-cols-1 gap-6 transition-opacity duration-150 sm:grid-cols-2 lg:grid-cols-3 ${stale ? 'opacity-50' : ''}`}>
         {!sites && !loadError && Array.from({ length: 3 }, (_, i) => <SiteCardSkeleton key={i} />)}
         {sites && sites.length > 1 && <AllSitesCard sites={sites} sparks={sparks} toMain={toMain} prevLabel={prevLabel} />}
         {shown?.map((s, i) => {
@@ -348,6 +345,8 @@ export function Sites() {
           ) : (
             <button
               key={s.id}
+              // Pressing the button already says where this is going: ask for the numbers before the click completes.
+              onPointerDown={(e) => e.button === 0 && e.pointerType === 'mouse' && preloadDashboard(s.id)}
               onClick={() => navigate(`/site/${s.id}`)}
               className="ml-rise group card p-4 text-left shadow-none transition duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-lg"
               style={delay}
@@ -377,6 +376,12 @@ export function Sites() {
 
 /** What /api/sites-overview returns: without the previous period when the page refreshes itself. */
 type RawSpark = Omit<SiteSpark, 'prevVisitors' | 'prevRevenue'> & Partial<Pick<SiteSpark, 'prevVisitors' | 'prevRevenue'>>;
+
+/** An answer without the previous period keeps the one from the last full load. */
+function keepPrevious(kept: RawSpark[] | undefined, next: RawSpark[]): RawSpark[] {
+  const before = new Map(kept?.map((s) => [s.id, s]));
+  return next.map((s) => ({ ...s, prevVisitors: s.prevVisitors ?? before.get(s.id)?.prevVisitors, prevRevenue: s.prevRevenue ?? before.get(s.id)?.prevRevenue }));
+}
 
 /**
  * Revenue from sites in different currencies is shown as one total in the main currency (the one most of

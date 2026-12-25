@@ -52,7 +52,7 @@ function CountUp({ value, fmt }: { value: number; fmt: (n: number) => string }) 
 
 export function OverviewCard({
   data,
-  loading = false,
+  stale = false,
   onLive,
   compare,
   setCompare,
@@ -60,7 +60,7 @@ export function OverviewCard({
 }: {
   data: Overview | null;
   /** A new period/filter is loading: the old figures stay, dimmed. */
-  loading?: boolean;
+  stale?: boolean;
   onLive: () => void;
   compare: boolean;
   setCompare: (on: boolean) => void;
@@ -154,7 +154,7 @@ export function OverviewCard({
         </button>
       </div>
 
-      <div className={`h-[23.75rem] px-2 pb-4 pt-2 transition-opacity duration-300 sm:px-5 ${loading && data ? 'opacity-50' : ''}`}>
+      <div className={`h-[23.75rem] px-2 pb-4 pt-2 transition-opacity duration-150 sm:px-5 ${stale ? 'opacity-50' : ''}`}>
         {!data && <ChartSkeleton />}
         {data && (
           <ResponsiveContainer width="100%" height="100%">
