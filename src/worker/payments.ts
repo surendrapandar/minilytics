@@ -288,6 +288,12 @@ export function dodoProductOfLink(url: string): string | null {
 }
 
 /**
+ * The sites a visitor id was seen on. Goes site by site through the primary key: an index on visitors(id) alone would
+ * cost a D1 row written for every new visitor, to save a few reads on the rare payment. CROSS JOIN fixes that order.
+ */
+const VISITOR_SITES = 'SELECT v.site_id FROM sites s CROSS JOIN visitors v ON v.site_id = s.id AND v.id = ? LIMIT 20';
+
+/**
  * Does this Dodo payment belong to this site? true = yes, false = another site's, null = can't tell yet.
  * Dodo sends every payment in the account to every webhook, so this is decided per product. `learn` is
  * set when the payment itself proves the product is this site's.
@@ -298,7 +304,7 @@ async function ownsDodoPayment(db: D1Database, site: Site, products: string[], v
 
   // The buyer's visitor id is first-party to one site's domain.
   if (visitorId) {
-    const r = await db.prepare('SELECT site_id FROM visitors WHERE id = ? LIMIT 10').bind(visitorId).all<{ site_id: string }>();
+    const r = await db.prepare(VISITOR_SITES).bind(visitorId).all<{ site_id: string }>();
     const sites = r.results.map((x) => x.site_id);
     if (sites.includes(site.id)) return { owned: true, learn: true };
     if (sites.length) return { owned: false, learn: false };
@@ -463,7 +469,7 @@ export async function stripePaymentIsElsewhere(
 ): Promise<boolean> {
   if (p.taggedSite) return p.taggedSite !== site.id;
   if (p.visitorId) {
-    const r = await db.prepare('SELECT site_id FROM visitors WHERE id = ? LIMIT 20').bind(p.visitorId).all<{ site_id: string }>();
+    const r = await db.prepare(VISITOR_SITES).bind(p.visitorId).all<{ site_id: string }>();
     const sites = r.results.map((x) => x.site_id);
     if (sites.length) return !sites.includes(site.id);
   }

@@ -10,7 +10,7 @@ function fakeDb(visitors: Record<string, string[]>, customers: Record<string, st
         bind(id: string) {
           return {
             async all() {
-              const sites = (sql.includes('FROM visitors') ? visitors[id] : customers[id]) ?? [];
+              const sites = (sql.includes('JOIN visitors') ? visitors[id] : customers[id]) ?? [];
               return { results: sites.map((site_id) => ({ site_id })) };
             },
           };
