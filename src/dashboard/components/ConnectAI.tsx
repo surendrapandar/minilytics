@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { Code, CopyField } from './Copy';
 import { Modal } from './Modal';
-import { ASSISTANTS, AssistantLogo, assistantFor, type Assistant } from './AssistantLogos';
+import { AssistantLogo, accentOf, assistantFor, type Assistant } from './AssistantLogos';
 
 interface Grant {
   id: string;
@@ -85,7 +85,7 @@ export function ConnectAI({ open, onClose }: { open: boolean; onClose: () => voi
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="Your assistant">
         {CLIENTS.map((c) => {
           const active = client === c;
-          const color = ASSISTANTS[c].color;
+          const color = accentOf(c);
           return (
             <button
               key={c}
@@ -96,7 +96,7 @@ export function ConnectAI({ open, onClose }: { open: boolean; onClose: () => voi
                 active ? 'text-zinc-900' : 'border-zinc-200 text-zinc-500 hover:border-zinc-300 hover:text-zinc-900'
               }`}
               // The brand colour outlines and tints the picked one (a light ~10% wash reads on both themes).
-              style={active ? { borderColor: color, background: `${color}1a`, boxShadow: `0 0 0 1px ${color}` } : undefined}
+              style={active ? { borderColor: color, background: `color-mix(in srgb, ${color} 10%, transparent)`, boxShadow: `0 0 0 1px ${color}` } : undefined}
             >
               <AssistantLogo assistant={c} size={32} />
               {c}
@@ -105,7 +105,7 @@ export function ConnectAI({ open, onClose }: { open: boolean; onClose: () => voi
         })}
       </div>
 
-      <div className="mt-4 space-y-3 border-l-2 pl-4 text-sm text-stone-600" style={{ borderColor: ASSISTANTS[client].color }}>
+      <div className="mt-4 space-y-3 border-l-2 pl-4 text-sm text-stone-600" style={{ borderColor: accentOf(client) }}>
         {client === 'Claude' && (
           <ol className="list-decimal space-y-1.5 pl-5">
             <li>

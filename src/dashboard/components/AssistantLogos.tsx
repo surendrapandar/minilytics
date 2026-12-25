@@ -15,14 +15,17 @@ const PATHS = {
 
 export type Assistant = 'Claude' | 'ChatGPT' | 'Claude Code' | 'Cursor' | 'Other';
 
-/** Brand colour (tile and accent), the mark's colour on the tile, and the mark. */
-export const ASSISTANTS: Record<Assistant, { color: string; fg: string; path: string }> = {
+/** Brand colour of the tile (and the accent, unless the tile is too dark to show on a dark page), the mark's colour on the tile, and the mark. */
+export const ASSISTANTS: Record<Assistant, { color: string; accent?: string; fg: string; path: string }> = {
   Claude: { color: '#D97757', fg: '#fff', path: PATHS.claude },
   ChatGPT: { color: '#10A37F', fg: '#fff', path: PATHS.openai },
-  'Claude Code': { color: '#262624', fg: '#D97757', path: PATHS.claudeCode },
-  Cursor: { color: '#0A0A0A', fg: '#fff', path: PATHS.cursor },
+  'Claude Code': { color: '#262624', accent: 'rgb(var(--ink))', fg: '#D97757', path: PATHS.claudeCode },
+  Cursor: { color: '#0A0A0A', accent: 'rgb(var(--ink))', fg: '#fff', path: PATHS.cursor },
   Other: { color: '#71717A', fg: '#fff', path: PATHS.mcp },
 };
+
+/** The colour that outlines and tints the picked assistant: near-black tiles use the text colour, which flips in dark mode. */
+export const accentOf = (a: Assistant) => ASSISTANTS[a].accent ?? ASSISTANTS[a].color;
 
 /** The assistant a connected app or token is for, guessed from its name ("Claude", "ChatGPT", "Cursor on my laptop"…). */
 export function assistantFor(name: string): Assistant | null {
