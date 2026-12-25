@@ -387,7 +387,7 @@ No analytics tool is 100% accurate. These are the main gaps and how this project
 - **Safari** keeps cookies set by JavaScript for at most 7 days. A Safari visitor who returns after more than a week counts as new. The
   email fallback above recovers most of these payments. Cookieless mode has no such cap, but counts a visitor as new every day.
 - **Bots** are filtered by user agent and the `navigator.webdriver` flag.
-- Revenue in a different currency than the site's is converted only when Dodo gives a settlement amount in the site's currency.
+- Revenue in a different currency than the site's is converted from what the buyer was charged, at the day's rate, so it stays close to Dodo's Gross Volume (Dodo's own rates differ slightly). When no rate is available, Dodo's settlement is used if it is in the site's currency; otherwise the payment is converted on a later webhook.
 
 ## Local development
 
