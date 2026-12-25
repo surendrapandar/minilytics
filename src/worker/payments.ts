@@ -408,7 +408,15 @@ export async function handleDodoWebhook(c: Context<AppEnv>) {
     if (owned === false) return c.json({ ok: true, ignored: 'another site\'s product' });
     // A 100%-discount order is a free order, not a purchase: it would add a sale and lift the conversion rate. It
     // still tells which site sells the product. A free first subscription payment is kept: renewals are matched to it.
-    if (Number(data.total_amount) === 0 && !str(data.subscription_id)) {
+    if (Number(data.total_amount) === 0 && !payment.subscriptionId) {
+      // Remember who took it, as a purchase would: a later paid order without metadata is then matched by email.
+      if (owned && payment.visitorId && (payment.email || payment.name)) {
+        await c.env.DB.batch([
+          c.env.DB.prepare('INSERT OR IGNORE INTO visitors (site_id, id, first_seen) VALUES (?, ?, ?)').bind(site.id, payment.visitorId, ts),
+          c.env.DB.prepare('UPDATE visitors SET email = COALESCE(email, ?), name = COALESCE(name, ?) WHERE site_id = ? AND id = ?')
+            .bind(payment.email ?? null, payment.name ?? null, site.id, payment.visitorId),
+        ]);
+      }
       if (owned && learn) await learnDodoProducts(c.env.DB, site, products);
       return c.json({ ok: true, ignored: 'free order' });
     }

@@ -37,6 +37,7 @@ function setup({ twoSites = false } = {}) {
   const ids = (sql: string) => db.prepare(sql).all().map((r) => Object.values(r)[0]);
   return {
     send,
+    visitorOf: (id: string) => db.prepare('SELECT visitor_id, renewal FROM payments WHERE id = ?').get(id) as { visitor_id: string | null; renewal: number },
     purchases: () => ids("SELECT id FROM payments WHERE kind = 'payment' ORDER BY id"),
     pending: () => ids('SELECT payment_id FROM pending_payments'),
     owned: () => ids("SELECT product_id FROM dodo_products WHERE site_id = 'site1'"),
@@ -68,6 +69,20 @@ describe('Dodo free orders', () => {
     const { send, purchases } = setup();
     await send(order('pay_trial', 0, { subscription_id: 'sub_1' }));
     expect(purchases()).toEqual(['pay_trial']);
+  });
+
+  it('reads the subscription from subscription_ids too', async () => {
+    const { send, purchases } = setup();
+    await send(order('pay_trial', 0, { subscription_ids: ['sub_1'] }));
+    expect(purchases()).toEqual(['pay_trial']);
+  });
+
+  it('credits a later paid order without metadata to the visitor who took the free one', async () => {
+    const { send, purchases, visitorOf } = setup();
+    await send(order('pay_free', 0, { metadata: { ml_visitor_id: 'v1' } }));
+    await send(order('pay_paid', 900));
+    expect(purchases()).toEqual(['pay_paid']);
+    expect({ ...visitorOf('pay_paid') }).toEqual({ visitor_id: 'v1', renewal: 0 });
   });
 
   it('still learns which site sells the product, releasing a paid order waiting on it', async () => {
