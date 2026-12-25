@@ -57,8 +57,6 @@ const ctx = (db: D1Database) => ({ db, site, range: { from: 0, to: Date.now(), g
 
 describe('payments are looked up by visitor through an index', () => {
   it.each([
-    ['revenue by page', (db: D1Database) => breakdown(ctx(db), 'page')],
-    ['revenue by goal', (db: D1Database) => breakdown(ctx(db), 'goal')],
     ['visitor list with total spent', (db: D1Database) => visitors(ctx(db))],
     ['realtime visitors with total spent', (db: D1Database) => realtime(db, site)],
     ['visitor profile', (db: D1Database) => visitorProfile(db, site, 'visitor1')],
@@ -68,5 +66,19 @@ describe('payments are looked up by visitor through an index', () => {
     const steps = paymentsLookups(plans);
     expect(steps.length).toBeGreaterThan(0);
     for (const { alias, step } of steps) expect(step).toMatch(new RegExp(`^SEARCH ${alias} USING (COVERING )?INDEX \\w+ \\(site_id=\\? AND visitor_id=\\?`));
+  });
+});
+
+describe('revenue by page and goal starts from the payments of the period', () => {
+  it.each(['page', 'goal', 'exit_link'])('%s', async (dim) => {
+    const plans: Plan[] = [];
+    await breakdown(ctx(d1(schemaDb(), plans)), dim);
+    const { plan } = plans.find((p) => /payments/.test(p.sql))!;
+    // Each step is an index search, in this order; nothing scans payments, sessions or events.
+    expect(plan.filter((d) => /^(SCAN|SEARCH) (payments|s|e)\b/.test(d))).toEqual([
+      expect.stringMatching(/^SEARCH payments USING INDEX payments_site_time/),
+      expect.stringMatching(/^SEARCH s USING INDEX sessions_visitor \(site_id=\? AND visitor_id=\?\)/),
+      expect.stringMatching(/^SEARCH e USING INDEX events_session \(site_id=\? AND session_id=\?\)/),
+    ]);
   });
 });

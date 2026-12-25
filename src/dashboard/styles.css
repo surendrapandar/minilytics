@@ -55,14 +55,15 @@ body { font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11', 'tnum' 1; -webkit-
 /* iOS zooms into any field under 16px when it gets focus: keep fields at 16px on touch screens. */
 @media (pointer: coarse) { input, select, textarea, .input { font-size: 16px; } }
 
-/* Entrance motion. Breakdown bars grow from the left when a row first shows (see Panel.tsx). */
-/* Only under html.ml-motion: on by default unless the OS asks for reduced motion, switchable on the account page (lib/motion.ts). */
-.ml-motion .ml-bar-grow { transform-origin: left; animation: ml-bar-grow 650ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* Motion is short and only under html.ml-motion: on by default unless the OS asks for reduced motion, switchable on the
+   account page. Entrances play while the app opens (html.ml-enter), not on every page or filter after that (lib/motion.ts). */
+/* Breakdown bars grow from the left (see Panel.tsx). */
+.ml-enter .ml-bar-grow { transform-origin: left; animation: ml-bar-grow 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 /* Cards on the websites page fade and rise into place (see Sites.tsx). */
-.ml-motion .ml-rise { animation: ml-rise 500ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ml-enter .ml-rise { animation: ml-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 /* Modals: the backdrop fades in, the panel pops up slightly (see Modal.tsx). */
-.ml-motion .ml-fade { animation: ml-fade 160ms ease-out; }
-.ml-motion .ml-pop { animation: ml-pop 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.ml-motion .ml-fade { animation: ml-fade 120ms ease-out; }
+.ml-motion .ml-pop { animation: ml-pop 180ms cubic-bezier(0.22, 1, 0.36, 1); }
 /* Loading placeholders (components/Skeleton.tsx): a soft sheen sweeps across them. */
 .ml-skel { position: relative; overflow: hidden; }
 .ml-motion .ml-skel::after {

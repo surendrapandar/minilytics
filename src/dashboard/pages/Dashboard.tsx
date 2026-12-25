@@ -1,22 +1,25 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardSkeleton } from '../components/Skeleton';
 import { Glyph } from '../components/Glyph';
-import { BotAnalytics } from '../components/BotAnalytics';
 import { navigate } from '../App';
 import { GoalsPanel } from '../components/GoalsPanel';
 import { OverviewCard } from '../components/OverviewCard';
 import { Panel, renderLabel } from '../components/Panel';
 import { Toolbar } from '../components/Toolbar';
 import { VisitorModal } from '../components/VisitorModal';
-import { qs, type Overview, type Site } from '../lib/api';
+import { WhenNear } from '../components/WhenNear';
+import type { Overview, Site } from '../lib/api';
 import { DashContext, type Dash } from '../lib/context';
 import { fmtMoney } from '../lib/format';
+import { lazyPart } from '../lib/lazyPart';
+import { COMPARE_PREF, overviewUrl, PANELS } from '../lib/panels';
 import { usePref } from '../lib/prefs';
 import { useApi } from '../lib/useApi';
 import { useQueryState } from '../lib/useQueryState';
 
 // The globe pulls in a map library, so it's only downloaded when opened.
-const LiveView = lazy(() => import('../components/LiveView'));
+const LiveView = lazyPart(() => import('../components/LiveView').then((m) => m.default));
+const BotAnalytics = lazyPart(() => import('../components/BotAnalytics').then((m) => m.BotAnalytics));
 
 const FILTER_LABELS: Record<string, { label: string; dim: string }> = {
   channel: { label: 'Channel', dim: 'channel' },
@@ -39,9 +42,10 @@ const FILTER_LABELS: Record<string, { label: string; dim: string }> = {
 };
 
 export function Dashboard({ siteId }: { siteId: string }) {
-  const { data: sites } = useApi<Site[]>('/api/sites');
+  const { data: sites, loading } = useApi<Site[]>('/api/sites');
   const site = sites?.find((s) => s.id === siteId);
-  if (!sites) return <DashboardSkeleton />;
+  // A site added elsewhere isn't in the remembered list yet: wait for the fresh one before saying it doesn't exist.
+  if (!sites || (!site && loading)) return <DashboardSkeleton />;
   if (!site) {
     return (
       <div className="p-10 text-center">
@@ -109,12 +113,9 @@ function DashboardView({ site, sites, base, shared = false }: { site: Site; site
     };
   }, []);
   // The previous-period line costs an extra query, so it's only asked for while it's shown.
-  const [compare, setCompare] = usePref('ml_chart_compare', false);
+  const [compare, setCompare] = usePref(COMPARE_PREF, false);
   const [chartKey, setChartKey] = useState(0);
-  const { data: overview, loading } = useApi<Overview>(
-    `${base}/overview?${qs(q, compare ? { compare: 1 } : {})}`,
-    reloadKey + chartKey,
-  );
+  const { data: overview, loading, stale } = useApi<Overview>(overviewUrl(base, q, compare), reloadKey + chartKey);
 
   const addFilter = useCallback((key: string, value: string) => update({ filters: { ...q.filters, [key]: value } }), [q.filters, update]);
   const removeFilter = (key: string) => {
@@ -187,7 +188,7 @@ function DashboardView({ site, sites, base, shared = false }: { site: Site; site
         <div className="mt-6">
           <OverviewCard
             data={overview}
-            loading={loading}
+            stale={stale}
             onLive={() => setLive(true)}
             compare={compare}
             setCompare={setCompare}
@@ -196,43 +197,21 @@ function DashboardView({ site, sites, base, shared = false }: { site: Site; site
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Panel
-            tabs={[
-              { label: 'Channel', dim: 'channel', filter: 'channel' },
-              { label: 'Referrer', dim: 'source', filter: 'source' },
-              { label: 'Campaign', dim: 'campaign', filter: 'utm_campaign' },
-              { label: 'Keyword', dim: 'keyword', filter: 'utm_term' },
-            ]}
-          />
-          <Panel
-            tabs={[
-              { label: 'Country', dim: 'country', filter: 'country' },
-              { label: 'Region', dim: 'region', filter: 'region' },
-              { label: 'City', dim: 'city', filter: 'city' },
-            ]}
-          />
-          <Panel
-            tabs={[
-              { label: 'Page', dim: 'page', filter: 'page' },
-              { label: 'Entry page', dim: 'entry_page', filter: 'entry_page' },
-              { label: 'Exit link', dim: 'exit_link' },
-              { label: 'Hostname', dim: 'hostname', filter: 'hostname' },
-            ]}
-          />
-          <Panel
-            tabs={[
-              { label: 'Browser', dim: 'browser', filter: 'browser' },
-              { label: 'OS', dim: 'os', filter: 'os' },
-              { label: 'Device', dim: 'device', filter: 'device' },
-            ]}
-          />
+          {PANELS.map((tabs) => (
+            <Panel key={tabs[0].dim} tabs={tabs} />
+          ))}
         </div>
 
         <div className="mt-6">
           <GoalsPanel totalVisitors={overview?.current.visitors ?? 0} />
         </div>
 
-        <BotAnalytics key={site.id} />
+        {/* At the bottom of the page and heavy to read, so it's only asked for once someone scrolls near it. */}
+        <WhenNear className="min-h-[5.5rem]">
+          <Suspense fallback={<div className="min-h-[5.5rem]" />}>
+            <BotAnalytics key={site.id} />
+          </Suspense>
+        </WhenNear>
 
         <p className="mt-8 text-center text-xs text-stone-400">
           Times in {site.timezone} · Revenue in {site.currency} ·{' '}

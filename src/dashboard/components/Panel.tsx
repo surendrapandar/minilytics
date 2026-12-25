@@ -1,7 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { RowsSkeleton } from './Skeleton';
 import { usePref } from '../lib/prefs';
-import { qs, type BreakdownRow } from '../lib/api';
+import type { BreakdownRow } from '../lib/api';
+import { breakdownUrl, tabPref, type TabDef } from '../lib/panels';
 import { useDash } from '../lib/context';
 import { countryName, fmtNumber, fmtPct } from '../lib/format';
 import { useApi } from '../lib/useApi';
@@ -11,13 +12,6 @@ import { Modal } from './Modal';
 
 // On a phone, focusing the search would pull up the keyboard over the list the modal just opened.
 const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-
-export interface TabDef {
-  label: string;
-  dim: string;
-  /** Session filter applied when a row is clicked (omit for non-filterable tabs). */
-  filter?: string;
-}
 
 /** How each dimension's label and icon are shown. */
 export function renderLabel(dim: string, row: Pick<BreakdownRow, 'label' | 'extra'>): ReactNode {
@@ -117,8 +111,8 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
             className={`group relative flex h-10 items-center rounded-xl transition-colors hover:bg-zinc-100/60 ${tab.filter ? 'cursor-pointer' : ''}`}
             onClick={() => onPick?.(r)}
           >
-            {/* The bar grows from the left on first show, one row after the other. */}
-            <div className="ml-bar-grow absolute inset-0 flex" style={{ animationDelay: `${i * 35}ms` }}>
+            {/* The bar grows from the left as the app opens, one row after the other. */}
+            <div className="ml-bar-grow absolute inset-0 flex" style={{ animationDelay: `${i * 10}ms` }}>
               <div className="rounded-l-xl bg-indigo-50/70 transition-all group-hover:bg-indigo-100/70" style={{ width: `${vw}%`, minWidth: r.visitors ? 4 : 0 }} />
               {rw > 0 && <div className="rounded-r-xl bg-emerald-50 transition-all group-hover:bg-emerald-100/70" style={{ width: `${rw}%` }} />}
             </div>
@@ -152,13 +146,16 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
 
 export function Panel({ tabs }: { tabs: TabDef[] }) {
   const { base, q, reloadKey, addFilter, money } = useDash();
-  const [saved, setActive] = usePref(`ml_tab_${tabs[0].dim}`, tabs[0].dim);
+  const [saved, setActive] = usePref(tabPref(tabs), tabs[0].dim);
   const active = tabs.some((t) => t.dim === saved) ? saved : tabs[0].dim;
   const [sort, setSort] = usePref<'visitors' | 'revenue'>(`ml_sort_${tabs[0].dim}`, 'visitors');
   const [details, setDetails] = useState(false);
   const [search, setSearch] = useState('');
   const tab = tabs.find((t) => t.dim === active)!;
-  const { data, loading, error } = useApi<BreakdownRow[]>(`${base}/breakdown?${qs(q, { dim: active })}`, reloadKey);
+  const { data, stale, error } = useApi<BreakdownRow[]>(breakdownUrl(base, q, active), reloadKey);
+  // While another tab loads, the rows still showing are the previous tab's: keep drawing them as what they are.
+  const shown = useRef(tab);
+  if (!stale) shown.current = tab;
 
   const pick = (r: BreakdownRow) => {
     if (!tab.filter) return;
@@ -187,11 +184,11 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
           <Glyph name="arrowUpDown" size={13} className="text-zinc-400" />
         </button>
       </div>
-      <div className={`flex-1 transition-opacity duration-300 ${loading && data ? 'opacity-50' : ''}`}>
+      <div className={`flex-1 transition-opacity duration-150 ${stale ? 'pointer-events-none opacity-50' : ''}`}>
         {error && <p className="p-3 text-xs text-red-600">{error}</p>}
         {!data && !error && <RowsSkeleton rows={7} />}
         {data && data.length === 0 && <p className="p-6 text-center text-xs text-zinc-400">No data for this period</p>}
-        {data && <Bars rows={data} dim={active} tab={tab} sort={sort} limit={10} onPick={pick} />}
+        {data && <Bars rows={data} dim={shown.current.dim} tab={shown.current} sort={sort} limit={10} onPick={pick} />}
       </div>
       {data && data.length > 10 && (
         <button className="mx-auto mt-4 flex items-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-800 transition-colors" onClick={() => setDetails(true)}>

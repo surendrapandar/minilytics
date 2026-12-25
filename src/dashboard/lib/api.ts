@@ -13,6 +13,9 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: u
     credentials: 'same-origin',
     headers: init?.json !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
+  }).finally(() => {
+    // Whatever was changed (even if the answer got lost on the way), numbers fetched before may no longer hold: see cache.ts.
+    if (init?.method && init.method !== 'GET') window.dispatchEvent(new Event('ml:changed'));
   });
   const data: any = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.startsWith('/api/auth')) {
@@ -38,8 +41,6 @@ export interface Site {
   razorpay_filter_ids?: string | null;
   share_token?: string | null;
   created_at: number;
-  visitors24h?: number;
-  online?: number;
 }
 
 export interface SiteSpark {

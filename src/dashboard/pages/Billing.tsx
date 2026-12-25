@@ -3,7 +3,7 @@ import { BackButton } from '../components/BackButton';
 import { navigate, useMe } from '../App';
 import { Logo } from '../components/Logo';
 import { api } from '../lib/api';
-import { priceLabel, usePlan } from './Landing';
+import { priceLabel, usePlan } from '../lib/plan';
 
 /** Cheaper way in for people who want to try it first. Lifetime stays the highlighted choice. */
 function MonthlyOption({ price, lifetime }: { price: string; lifetime: string }) {
