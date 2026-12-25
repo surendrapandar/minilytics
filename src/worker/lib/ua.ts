@@ -7,8 +7,17 @@ export interface ParsedUA {
 const BOT_RE =
   /bot|crawl|spider|slurp|facebookexternalhit|embedly|quora link preview|whatsapp|telegram|discord|preview|headless|phantom|puppeteer|playwright|selenium|lighthouse|pingdom|uptime|monitor|curl|wget|python|axios|node-fetch|go-http|java\/|okhttp|httpclient|vercel|chatgpt-user|gptbot|claudebot|claude-user|perplexity|bytespider|meta-external|mistralai-user|ahrefs|semrush|mj12|dotbot/i;
 
+/**
+ * Google's crawler and fetcher agents whose user agent does not contain "bot" (the Googlebot,
+ * AdsBot, Storebot, Web Preview and Lighthouse forms already match BOT_RE). Full names only,
+ * never bare "google": browser user agents may mention Google. Verified against
+ * https://developers.google.com/crawling/docs/crawlers-fetchers on 2026-12-23.
+ */
+const GOOGLE_CRAWLER_RE =
+  /mediapartners-google|apis-google|feedfetcher-google|google-extended|google-inspectiontool|googleother|google-cws|google-gemininotebook|google-agent|appengine-google|google-apps-script|google-cloud-tasks|googleimageproxy|google-lens|googlemessages|google-pinpoint|googleproducer|google-read-aloud|google-site-verification|googledocs|google-edu|google-safety|pageburst|playstore-google|google-calendar-importer|google-analytics-postbacks/i;
+
 export function isBot(ua: string): boolean {
-  return !ua || BOT_RE.test(ua);
+  return !ua || BOT_RE.test(ua) || GOOGLE_CRAWLER_RE.test(ua);
 }
 
 // Order matters: in-app browsers and Chromium forks before Chrome, Chrome before Safari.
