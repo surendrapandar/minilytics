@@ -4,7 +4,7 @@ import { usePref } from '../lib/prefs';
 import type { BreakdownRow } from '../lib/api';
 import { breakdownUrl, tabPref, type TabDef } from '../lib/panels';
 import { useDash } from '../lib/context';
-import { countryName, fmtNumber, fmtPct } from '../lib/format';
+import { countryName, fmtConversion, fmtNumber } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { BrowserIcon, ChannelIcon, DeviceIcon, Favicon, Flag, OSIcon, SourceIcon } from './Icons';
 import { Glyph } from './Glyph';
@@ -134,7 +134,8 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
               {r.pageviews !== undefined && dim === 'page' && <div className="flex justify-between"><span className="text-zinc-400">Pageviews</span>{fmtNumber(r.pageviews)}</div>}
               <div className="flex justify-between"><span className="text-zinc-400">Revenue</span>{money(r.revenue)}</div>
               <div className="flex justify-between"><span className="text-zinc-400">Customers</span>{r.customers}</div>
-              <div className="flex justify-between"><span className="text-zinc-400">Conversion</span>{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</div>
+              <div className="flex justify-between"><span className="text-zinc-400">New customers</span>{r.newCustomers}</div>
+              <div className="flex justify-between"><span className="text-zinc-400">Conversion</span>{fmtConversion(r)}</div>
               {tab.filter && <div className="mt-1 text-zinc-400 text-[0.625rem]">Click to filter</div>}
             </div>
           </div>
@@ -214,7 +215,7 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
                   <td className="max-w-[320px] py-2.5 font-medium text-zinc-800"><div className="flex min-w-0 items-center gap-2">{renderLabel(active, r)}</div></td>
                   <td className="py-2.5 text-right font-medium text-zinc-600">{fmtNumber(r.visitors)}</td>
                   <td className="py-2.5 text-right font-semibold text-emerald-600">{money(r.revenue)}</td>
-                  <td className="py-2.5 text-right text-zinc-500">{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</td>
+                  <td className="py-2.5 text-right text-zinc-500">{fmtConversion(r)}</td>
                   <td className="py-2.5 text-right text-zinc-500">{r.visitors ? money(r.revenue / r.visitors) : '—'}</td>
                 </tr>
               ))}

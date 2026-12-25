@@ -83,7 +83,7 @@ export const TOOLS = [
     name: 'get_breakdown',
     title: 'Top sources, pages, countries…',
     description:
-      'Visitors, pageviews, revenue and paying customers grouped by one dimension, sorted by visitors. Use it for "where does traffic / money come from", top pages, top countries, devices, UTM campaigns, goals (custom events) and outbound links (exit_link). For source, "extra" is the referrer domain; for region/city it is the country.',
+      'Visitors, pageviews, revenue and paying customers grouped by one dimension, sorted by visitors. Use it for "where does traffic / money come from", top pages, top countries, devices, UTM campaigns, goals (custom events) and outbound links (exit_link). customers is everyone who paid in the period, renewals included; newCustomers is only those whose first purchase was in the period: divide it by visitors for the conversion rate. For source, "extra" is the referrer domain; for region/city it is the country.',
     inputSchema: {
       type: 'object',
       properties: {

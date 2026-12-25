@@ -30,6 +30,11 @@ export function fmtPct(n: number, digits = 0): string {
   return `${v < 1 && v > 0 && digits === 0 ? v.toFixed(2) : v.toFixed(digits)}%`;
 }
 
+/** A breakdown row's conversion rate. Renewals are not conversions, so it counts first purchases, like the overview. */
+export function fmtConversion(r: { visitors: number; newCustomers: number }): string {
+  return r.visitors ? fmtPct(r.newCustomers / r.visitors, 1) : '—';
+}
+
 export function fmtDuration(ms: number): string {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
