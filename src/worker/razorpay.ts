@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { razorpayPaymentId } from '../shared/razorpay';
 import { getSite, type AppEnv, type Site } from './env';
 import { verifyRazorpaySignature } from './lib/crypto';
+import { endRecurring, recurringPeriod } from './mrr';
 import { recordPayment, refundMoney, stripePaymentIsElsewhere, type OriginalPayment } from './payments';
 
 type Entity = Record<string, unknown>;
@@ -91,6 +92,7 @@ export function parseRazorpayEvent(event: Entity | null, now = Date.now()): Razo
       email: email && !PLACEHOLDER_EMAILS.has(email) ? email : null,
       name: (text(linkCustomer?.name) ?? pick(notes, ['ml_name', 'name']))?.slice(0, 255) ?? null,
       subscriptionId: text(sub?.id),
+      recurring: recurringPeriod(ms(sub?.current_start), ms(sub?.current_end)),
       checkoutId: text(link?.id) ?? text(order?.id),
     },
     filterIds: [text(link?.id), text(sub?.plan_id)].filter((x): x is string => !!x),
@@ -156,6 +158,7 @@ export async function handleRazorpayWebhook(c: Context<AppEnv>) {
         m.originalCurrency,
       )
       .run();
+    if (Math.abs(m.amount) >= original.amount) await endRecurring(db, site.id, parsed.paymentId, parsed.ts).run();
     return c.json({ ok: true });
   }
 
