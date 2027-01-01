@@ -662,7 +662,7 @@ function ApiSetup({ site, origin, onKeyRotated }: RevenueProps) {
     "visitor_id": "<ml_vid cookie>",
     "email": "jane@acme.com"
   }'`}</Code>
-      <ProviderFooter anchor="other-providers-api" note="Refunds, renewals and server-side goals are covered in the guide." />
+      <ProviderFooter anchor="other-providers-api" note="Refunds, subscriptions (MRR) and server-side goals are covered in the guide." />
     </>
   );
 }
