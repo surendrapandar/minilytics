@@ -3,6 +3,7 @@ import { getSite, type AppEnv, type Site } from './env';
 import { verifyStandardWebhook, verifyStripeWebhook } from './lib/crypto';
 import { currencyDecimals } from '../shared/currency';
 import { convertForeignPayments, toSiteMoney } from './fx';
+import { dodoRecurring, endRecurring, recurringInterval, stripeRecurring, type Recurring } from './mrr';
 
 export { currencyDecimals };
 
@@ -23,6 +24,8 @@ interface PaymentInput {
   productId?: string | null;
   renewal?: boolean;
   settled?: boolean;
+  /** Set when it pays for a subscription period: what it adds to MRR, and until when. */
+  recurring?: Recurring | null;
 }
 
 export type MatchedBy = 'metadata' | 'return_page' | 'customer' | 'email' | 'timing';
@@ -158,14 +161,17 @@ export async function recordPayment(db: D1Database, site: Site, p: PaymentInput,
   const stmts = [
     db
       .prepare(
-        `INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, renewal, matched_by, subscription_id, checkout_id, product_id, original_amount, original_currency)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO payments (id, site_id, provider, ts, amount, kind, currency, visitor_id, session_id, customer_id, email, name, renewal, matched_by, subscription_id, checkout_id, product_id, original_amount, original_currency, mrr_until, mrr_share)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
            ${settlement}
            visitor_id = CASE WHEN ${better} THEN COALESCE(excluded.visitor_id, payments.visitor_id) ELSE payments.visitor_id END,
            session_id = CASE WHEN ${better} THEN COALESCE(excluded.session_id, payments.session_id) ELSE payments.session_id END,
            matched_by = CASE WHEN ${better} THEN COALESCE(excluded.matched_by, payments.matched_by) ELSE payments.matched_by END,
-           checkout_id = COALESCE(payments.checkout_id, excluded.checkout_id)
+           checkout_id = COALESCE(payments.checkout_id, excluded.checkout_id),
+           subscription_id = COALESCE(payments.subscription_id, excluded.subscription_id),
+           mrr_until = COALESCE(payments.mrr_until, excluded.mrr_until),
+           mrr_share = COALESCE(payments.mrr_share, excluded.mrr_share)
          WHERE payments.site_id = excluded.site_id`,
       )
       .bind(
@@ -188,6 +194,8 @@ export async function recordPayment(db: D1Database, site: Site, p: PaymentInput,
         p.productId ?? null,
         money.originalAmount,
         money.originalCurrency,
+        p.recurring?.until ?? null,
+        p.recurring?.share ?? null,
       ),
   ];
   // A payment tells us who an anonymous visitor really is.
@@ -409,6 +417,7 @@ export async function handleDodoWebhook(c: Context<AppEnv>) {
       name: str(customer.name),
       subscriptionId: str(data.subscription_id) ?? (Array.isArray(data.subscription_ids) ? str(data.subscription_ids[0]) : null),
       productId: products[0] ?? null,
+      recurring: dodoRecurring(data.service_periods),
     };
     const { owned, learn } = await ownsDodoPayment(c.env.DB, site, products, payment.visitorId ?? null);
     if (owned === false) return c.json({ ok: true, ignored: 'another site\'s product' });
@@ -463,6 +472,7 @@ export async function handleDodoWebhook(c: Context<AppEnv>) {
         m.originalCurrency,
       )
       .run();
+    if (Math.abs(m.amount) >= original.amount) await endRecurring(c.env.DB, site.id, String(data.payment_id), ts).run();
   }
   // Every other event type is acknowledged so Dodo doesn't retry it.
   return c.json({ ok: true });
@@ -555,12 +565,13 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
     if (await stripePaymentIsElsewhere(c.env.DB, site, { taggedSite: pickMeta(meta, ['ml_site_id']), visitorId, customerId: str(o.customer) })) {
       return c.json({ ok: true, ignored: 'not this site\'s payment' });
     }
+    const paidAt = (Number(o.status_transitions?.paid_at) || Number(o.created) || Date.now() / 1000) * 1000;
     await recordPayment(c.env.DB, site, {
       id: String(o.id),
       provider: 'stripe',
       // A renewal invoice is created as a draft and only charged about an hour later: date it when it was paid,
       // or it looks an hour old on arrival (and is too old to be announced to the owner's devices).
-      ts: (Number(o.status_transitions?.paid_at) || Number(o.created) || Date.now() / 1000) * 1000,
+      ts: paidAt,
       amount: Number(o.amount_paid),
       kind: 'payment',
       currency: String(o.currency ?? site.currency),
@@ -571,6 +582,7 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
       name: str(o.customer_name),
       subscriptionId,
       renewal: o.billing_reason === 'subscription_cycle',
+      recurring: stripeRecurring(o, paidAt),
     });
   } else if (event.type === 'charge.refunded') {
     const taggedSite = pickMeta(o.metadata, ['ml_site_id']);
@@ -627,6 +639,7 @@ export async function handleStripeWebhook(c: Context<AppEnv>) {
         m.originalCurrency,
       )
       .run();
+    if (Math.abs(m.amount) >= original.amount) await endRecurring(c.env.DB, site.id, original.id, refundTs).run();
   }
   // Every other event type is acknowledged so Stripe doesn't retry it.
   return c.json({ ok: true });
@@ -642,6 +655,7 @@ async function siteFromApiKey(c: Context<AppEnv>): Promise<Site | null> {
  * Generic payments API, for any provider without a built-in integration.
  * POST /api/v1/payments  Authorization: Bearer <site api key>
  * { "transaction_id": "...", "amount": 29.99, "currency": "USD", "visitor_id": "<ml_vid cookie>", "email": "..." }
+ * For a subscription, add "interval": "month" (or day, week, year; "interval_count" for every N) to count it in MRR.
  */
 export async function handlePaymentApi(c: Context<AppEnv>) {
   const site = await siteFromApiKey(c);
@@ -653,10 +667,11 @@ export async function handlePaymentApi(c: Context<AppEnv>) {
   const currency = (str(b.currency) ?? site.currency).toUpperCase();
   const minor = Math.round((b.amount as number) * 10 ** currencyDecimals(currency));
   const refunded = b.refunded === true;
+  const ts = typeof b.timestamp === 'string' ? Date.parse(b.timestamp) || Date.now() : Date.now();
   const res = await recordPayment(c.env.DB, site, {
     id: `${site.id}:${b.transaction_id}${refunded ? ':refund' : ''}`,
     provider: 'api',
-    ts: typeof b.timestamp === 'string' ? Date.parse(b.timestamp) || Date.now() : Date.now(),
+    ts,
     amount: refunded ? -Math.abs(minor) : minor,
     kind: refunded ? 'refund' : 'payment',
     currency,
@@ -666,7 +681,16 @@ export async function handlePaymentApi(c: Context<AppEnv>) {
     email: str(b.email)?.toLowerCase() ?? null,
     name: str(b.name),
     renewal: b.renewal === true,
+    subscriptionId: str(b.subscription_id),
+    recurring: refunded ? null : recurringInterval(ts, b.interval, b.interval_count),
   });
+  if (refunded) {
+    const id = `${site.id}:${b.transaction_id}`;
+    const original = await c.env.DB.prepare('SELECT amount, original_amount FROM payments WHERE id = ? AND site_id = ? AND mrr_until IS NOT NULL')
+      .bind(id, site.id)
+      .first<{ amount: number; original_amount: number | null }>();
+    if (original && Math.abs(minor) >= (original.original_amount ?? original.amount)) await endRecurring(c.env.DB, site.id, id, ts).run();
+  }
   return c.json({ ok: true, attributed: !!res.sessionId, visitor_id: res.visitorId });
 }
 

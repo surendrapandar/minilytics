@@ -50,6 +50,8 @@ export interface SiteSpark {
   /** The same totals over the equal span just before (the change against it is shown on the websites page). */
   prevVisitors: number;
   prevRevenue: number;
+  /** Monthly recurring revenue right now, whatever the period. */
+  mrr: number;
   online: number;
   series: { visitors: number; revenue: number }[];
 }
@@ -73,6 +75,8 @@ export interface Overview {
   decimals: number;
   current: Kpis;
   previous: Kpis;
+  /** Monthly recurring revenue now and when the period started; null with filters. */
+  mrr: { current: number; previous: number } | null;
   online: number;
   series: SeriesPoint[];
 }

@@ -64,7 +64,7 @@ export const TOOLS = [
     name: 'get_overview',
     title: 'Traffic & revenue overview',
     description:
-      'Headline numbers for a period compared with the previous period of the same length: visitors, sessions, pageviews, bounce rate, average visit duration, revenue, payments, customers, conversion rate, revenue per visitor. Also a time series (hour/day/week/month buckets in site time) where each bucket has visitors, pageviews, revenue, payments, the customers who paid in it (customers: name and amount, up to 5; customerCount: all) and the owner\'s chart notes (notes: text, time, icon like x/reddit/launch, link). With compare=true each bucket also has prevVisitors for the matching bucket of the previous period (prevBucket). Plus how many people are online now.',
+      'Headline numbers for a period compared with the previous period of the same length: visitors, sessions, pageviews, bounce rate, average visit duration, revenue, payments, customers, conversion rate, revenue per visitor. Also a time series (hour/day/week/month buckets in site time) where each bucket has visitors, pageviews, revenue, payments, the customers who paid in it (customers: name and amount, up to 5; customerCount: all) and the owner\'s chart notes (notes: text, time, icon like x/reddit/launch, link). With compare=true each bucket also has prevVisitors for the matching bucket of the previous period (prevBucket). Plus how many people are online now, and mrr: monthly recurring revenue from active subscriptions right now, whatever the period (left out with filters).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -267,6 +267,7 @@ export async function callTool(env: Env, user: User, name: string, a: Args): Pro
           created_at: new Date(s.created_at).toISOString(),
           visitors_30d: sp?.visitors ?? 0,
           revenue_30d: round((sp?.revenue ?? 0) / 10 ** d, d),
+          mrr: round((sp?.mrr ?? 0) / 10 ** d, d),
           online_now: sp?.online ?? 0,
         };
       }),
@@ -292,6 +293,7 @@ export async function callTool(env: Env, user: User, name: string, a: Args): Pro
         current: shape(o.current),
         previous: shape(o.previous),
         change: Object.fromEntries(keys.map((k) => [k, change(o.current[k], o.previous[k])])),
+        ...(o.mrr && { mrr: round(o.mrr.current / 10 ** d, d), mrr_at_period_start: round(o.mrr.previous / 10 ** d, d) }),
         online_now: o.online,
         series: humanize(o.series, d),
       };

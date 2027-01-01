@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { POLAR_API_VERSION, polarCheckoutId, polarId } from '../shared/polar';
 import { getSite, type AppEnv, type Site } from './env';
 import { verifyStandardWebhook } from './lib/crypto';
+import { endRecurring, recurringInterval } from './mrr';
 import { creditedSessionSql, recordPayment } from './payments';
 
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -23,6 +24,8 @@ function readOrder(value: unknown) {
   const checkoutId = polarCheckoutId(order.checkout_id);
   const subscriptionCheckoutId = polarCheckoutId(subscription?.checkout_id);
   const refund = order.refunded_amount;
+  // Orders for a plan change or metered usage aren't the price of a full period.
+  const fullPeriod = order.billing_reason == null || order.billing_reason === 'subscription_create' || order.billing_reason === 'subscription_cycle';
   const customer = object(order.customer);
   return {
     id: `polar:order:${id}`,
@@ -38,6 +41,8 @@ function readOrder(value: unknown) {
     subscriptionId: polarId(order.subscription_id),
     renewal: order.billing_reason === 'subscription_cycle' ||
       (order.billing_reason == null && !!subscriptionCheckoutId && checkoutId !== subscriptionCheckoutId),
+    // Not the subscription's current period: on an imported order that is today's, not the one it paid for.
+    recurring: subscription && fullPeriod ? recurringInterval(createdAt, subscription.recurring_interval, subscription.recurring_interval_count) : null,
     email: text(customer?.email)?.slice(0, 320).toLowerCase() ?? null,
     name: text(customer?.name)?.slice(0, 255) ?? null,
     metadata: [object(order.metadata), object(subscription?.metadata)],
@@ -97,6 +102,8 @@ async function storeOrder(db: D1Database, site: Site, order: PolarOrder,
     `).bind(order.refundTotal, delivery.refundedAt, delivery.fromWebhook ? 1 : 0, order.id, site.id));
   }
 
+  if (order.refundTotal >= order.amount && delivery.refundedAt !== undefined) related.push(endRecurring(db, site.id, order.id, delivery.refundedAt));
+
   // Store the difference between successive snapshots. Re-evaluating them in the payment
   // batch makes concurrent, retried and out-of-order deliveries safe. Refunds use the order's FX rate.
   related.push(db.prepare(`
@@ -132,6 +139,7 @@ async function storeOrder(db: D1Database, site: Site, order: PolarOrder,
     customerId: order.customerId,
     subscriptionId: order.subscriptionId,
     renewal: order.renewal,
+    recurring: order.recurring,
     email: order.email,
     name: order.name,
     ...await polarAttribution(db, site, order),

@@ -317,6 +317,20 @@ curl -X POST https://YOUR-HOST/api/v1/payments -H "Authorization: Bearer ml_..."
   -d '{"transaction_id":"txn_1","amount":29.99,"currency":"USD","visitor_id":"<ml_vid cookie>","email":"jane@acme.com"}'
 ```
 
+For a subscription, add `"interval": "month"` (or `day`, `week`, `year`, with `"interval_count": 3` for every 3) and a
+`subscription_id` to each payment, so it counts in MRR.
+
+### Monthly recurring revenue (MRR)
+
+Sites with subscriptions show their MRR on the websites page and in the overview. It is worked out from the payments
+received (nothing more to subscribe to in your provider's webhooks): the last payment of each running subscription,
+brought back to a month. So it is what customers really pay, after discounts and with tax where the provider includes it.
+
+- It is the MRR right now, whatever period is selected; the change is against the start of the period. It is hidden while a filter is on.
+- A cancelled subscription counts until the end of the period it paid for, plus 3 days left for late renewals. A payment refunded in full stops counting at once.
+- A prorated plan change counts from the next full payment.
+- Payments received before this existed count when the subscription had already renewed at least once, otherwise from the next renewal. For Polar, importing past orders fills them in.
+
 ### Payment notifications
 
 Get a push notification on your phone or computer when someone pays, with who paid and where they came from

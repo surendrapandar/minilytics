@@ -304,6 +304,7 @@ export function Sites() {
               <div className="flex items-center gap-3">
                 <Favicon domain={s.domain} size={20} />
                 <div className="min-w-0 flex-1 truncate text-base font-semibold text-zinc-900">{s.name}</div>
+                <MrrBadge mrr={spark && [{ currency: s.currency, amount: spark.mrr }]} toMain={toMain} />
                 {!!spark?.online && <Online n={spark.online} />}
                 {arranging ? (
                   <span className="flex shrink-0 items-center gap-0.5 text-zinc-400" data-no-drag>
@@ -336,7 +337,7 @@ export function Sites() {
               key={s.id}
               data-site-id={s.id}
               onPointerDown={(e) => onDragStart(e, s.id)}
-              className={`card select-none p-4 text-left shadow-none transition-[box-shadow,transform,border-color] duration-150 sm:cursor-grab ${
+              className={`card flex select-none flex-col p-4 text-left shadow-none transition-[box-shadow,transform,border-color] duration-150 sm:cursor-grab ${
                 dragging === s.id ? 'z-10 scale-[1.02] border-zinc-400 shadow-xl sm:cursor-grabbing' : 'border-dashed'
               }`}
             >
@@ -348,7 +349,7 @@ export function Sites() {
               // Pressing the button already says where this is going: ask for the numbers before the click completes.
               onPointerDown={(e) => e.button === 0 && e.pointerType === 'mouse' && preloadDashboard(s.id)}
               onClick={() => navigate(`/site/${s.id}`)}
-              className="ml-rise group card p-4 text-left shadow-none transition duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-lg"
+              className="ml-rise group card flex flex-col p-4 text-left shadow-none transition duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-lg"
               style={delay}
             >
               {body}
@@ -475,7 +476,7 @@ function AllSitesCard({ sites, sparks, toMain, prevLabel }: { sites: Site[]; spa
   );
   const online = sparks?.reduce((n, s) => n + s.online, 0) ?? 0;
   return (
-    <div className="ml-rise card p-4 shadow-none">
+    <div className="ml-rise card flex flex-col p-4 shadow-none">
       <div className="flex items-center gap-3">
         <div className="flex -space-x-2">
           {sites.slice(0, 3).map((s) => (
@@ -485,6 +486,7 @@ function AllSitesCard({ sites, sparks, toMain, prevLabel }: { sites: Site[]; spa
           ))}
         </div>
         <div className="min-w-0 flex-1 truncate text-base font-semibold">{sites.length} websites</div>
+        <MrrBadge mrr={sparks?.map((s) => ({ currency: currency.get(s.id) ?? 'USD', amount: s.mrr }))} toMain={toMain} />
         {!!online && <Online n={online} />}
       </div>
       <Sparkline series={series} />
@@ -569,6 +571,19 @@ function Totals({ visitors, revenue, prev, toMain }: { visitors?: number; revenu
         {cur && before && <Change cur={cur.amount} prev={before.amount} title={`${cap(prev!.label)}: ${fmtMoney(before.amount, cur.currency, currencyDecimals(cur.currency))}`} className="ml-1.5" />}
       </span>
     </div>
+  );
+}
+
+/** In the card's header, only for websites with subscriptions: MRR is as of now, not over the period like the figures under the chart. */
+function MrrBadge({ mrr, toMain }: { mrr?: Parts; toMain: ToMain }) {
+  if (!mrr?.some((p) => p.amount > 0)) return null;
+  return (
+    <span className="shrink-0 whitespace-nowrap rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs tabular-nums text-zinc-500" title="Monthly recurring revenue right now">
+      <span className="font-semibold text-zinc-900">
+        <Revenue parts={mrr} toMain={toMain} />
+      </span>{' '}
+      MRR
+    </span>
   );
 }
 

@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { AppEnv, Site } from './env';
 import { bucketLabels, bucketSql, resolveRange, tzOffset, type Range } from './lib/time';
 import { convertForeignPayments } from './fx';
+import { mrrStatement } from './mrr';
 import { currencyDecimals } from './payments';
 
 /** Filters that live on the session row (clicking a row in the dashboard adds one of these). */
@@ -185,7 +186,7 @@ export async function overview(ctx: Ctx, opts: { compare?: boolean } = {}) {
       ]
     : [];
 
-  const [k1, k0, r1, r0, online, ts, tr, cs, ns, ps] = await db.batch([
+  const [k1, k0, r1, r0, online, ts, tr, cs, ns, m1, m0, ps] = await db.batch([
     db.prepare(KPI_SQL(cur.sql)).bind(...cur.params),
     db.prepare(KPI_SQL(prev.sql)).bind(...prev.params),
     db.prepare(REVENUE_SQL(curPay.sql)).bind(...curPay.params),
@@ -215,6 +216,8 @@ export async function overview(ctx: Ctx, opts: { compare?: boolean } = {}) {
     db
       .prepare(`SELECT ${nb} AS b, n.id, n.ts, n.text, n.icon, n.url FROM chart_notes n WHERE n.site_id = ? AND n.ts >= ? AND n.ts < ? ORDER BY n.ts LIMIT 500`)
       .bind(site.id, range.from, range.to),
+    mrrStatement(db, [site.id], now),
+    mrrStatement(db, [site.id], range.from),
     ...prevSeries,
   ]);
 
@@ -258,6 +261,8 @@ export async function overview(ctx: Ctx, opts: { compare?: boolean } = {}) {
     ...(ps ? { prevBucket: prevLabels[i] ?? null, prevVisitors: prevLabels[i] ? (prevBy.get(prevLabels[i]) ?? 0) : null } : {}),
   }));
 
+  const mrrOf = (r: D1Result) => (r.results[0] as { mrr: number } | undefined)?.mrr ?? 0;
+
   return {
     range,
     currency: site.currency,
@@ -265,6 +270,8 @@ export async function overview(ctx: Ctx, opts: { compare?: boolean } = {}) {
     current: kpis(k1.results[0] as KpiRow, r1.results[0] as RevRow),
     previous: kpis(k0.results[0] as KpiRow, r0.results[0] as RevRow),
     online: (online.results[0] as { n: number }).n,
+    // Right now, and when the period started. The whole site's: a subscription doesn't belong to a page or a country.
+    mrr: hasFilters(ctx.filters) ? null : { current: mrrOf(m1), previous: mrrOf(m0) },
     series,
   };
 }
@@ -608,6 +615,8 @@ export interface SiteSpark {
   /** The same totals over the equal span just before, for the change shown on the websites page. Left out with `withPrev` false. */
   prevVisitors?: number;
   prevRevenue?: number;
+  /** Monthly recurring revenue right now, whatever the period. */
+  mrr: number;
   online: number;
   series: { visitors: number; revenue: number }[];
 }
@@ -631,7 +640,7 @@ export async function sparklines(db: D1Database, siteIds: string[], period: stri
   const ids = siteIds.map(() => '?').join(', ');
   const bucket = (col: string) => `MIN(${n - 1}, CAST((${col} - ${from}) / ${width} AS INTEGER))`;
 
-  const [totals, pay, online, vs, rs, prevTotals, prevPay] = await db.batch([
+  const [totals, pay, online, vs, rs, recurring, prevTotals, prevPay] = await db.batch([
     db
       .prepare(`SELECT site_id, COUNT(DISTINCT visitor_id) AS v FROM sessions WHERE site_id IN (${ids}) AND started_at >= ? GROUP BY site_id`)
       .bind(...siteIds, from),
@@ -651,6 +660,7 @@ export async function sparklines(db: D1Database, siteIds: string[], period: stri
     db
       .prepare(`SELECT site_id, ${bucket('ts')} AS b, SUM(amount) AS r FROM payments WHERE site_id IN (${ids}) AND ts >= ? GROUP BY site_id, b`)
       .bind(...siteIds, from),
+    mrrStatement(db, siteIds, now),
     ...(withPrev
       ? [
           db
@@ -667,12 +677,13 @@ export async function sparklines(db: D1Database, siteIds: string[], period: stri
   const v = byId(totals.results, 'v');
   const r = byId(pay.results, 'r');
   const o = byId(online.results, 'n');
+  const m = byId(recurring.results, 'mrr');
   const pv = prevTotals && byId(prevTotals.results, 'v');
   const pr = prevPay && byId(prevPay.results, 'r');
   const out = new Map(
     siteIds.map((id) => [
       id,
-      { id, visitors: v.get(id) ?? 0, revenue: r.get(id) ?? 0, ...(pv && pr && { prevVisitors: pv.get(id) ?? 0, prevRevenue: pr.get(id) ?? 0 }), online: o.get(id) ?? 0, series: Array.from({ length: n }, () => ({ visitors: 0, revenue: 0 })) },
+      { id, visitors: v.get(id) ?? 0, revenue: r.get(id) ?? 0, ...(pv && pr && { prevVisitors: pv.get(id) ?? 0, prevRevenue: pr.get(id) ?? 0 }), mrr: m.get(id) ?? 0, online: o.get(id) ?? 0, series: Array.from({ length: n }, () => ({ visitors: 0, revenue: 0 })) },
     ]),
   );
   for (const row of vs.results as any[]) out.get(row.site_id)!.series[row.b].visitors = row.v;

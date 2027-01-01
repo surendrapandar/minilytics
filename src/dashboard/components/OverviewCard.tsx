@@ -56,10 +56,13 @@ export function OverviewCard({
   const p = data?.previous;
 
   const convDigits = c && c.conversionRate >= 0.1 ? 0 : 2;
-  const kpis: { key: keyof Kpis; label: string; fmt: (n: number) => string; invert?: boolean; metric?: Metric; dot?: string }[] = c
+  // Only for sites with subscriptions.
+  const mrr = data?.mrr && (data.mrr.current > 0 || data.mrr.previous > 0) ? data.mrr : null;
+  const kpis: { key: keyof Kpis | 'mrr'; label: string; fmt: (n: number) => string; invert?: boolean; metric?: Metric; dot?: string; title?: string }[] = c
     ? [
         { key: 'visitors', label: 'Visitors', fmt: fmtNumber, metric: 'visitors', dot: 'bg-visitors' },
         { key: 'revenue', label: 'Revenue', fmt: (n) => money(n, true), metric: 'revenue', dot: 'bg-revenue' },
+        ...(mrr ? [{ key: 'mrr' as const, label: 'MRR', fmt: (n: number) => money(n, true), title: 'Monthly recurring revenue right now, compared with the start of the period' }] : []),
         { key: 'conversionRate', label: 'Conversion rate', fmt: (n) => fmtPct(n, convDigits) },
         { key: 'revenuePerVisitor', label: 'Revenue/visitor', fmt: (n) => money(n) },
         { key: 'bounceRate', label: 'Bounce rate', fmt: (n) => fmtPct(n), invert: true },
@@ -67,17 +70,19 @@ export function OverviewCard({
       ]
     : [];
 
+  const values = (k: keyof Kpis | 'mrr') => (k === 'mrr' ? [mrr!.current, mrr!.previous] : [c![k], p![k]]);
+
   const g = data?.range.granularity ?? 'day';
 
   return (
     <div className="card overflow-hidden shadow-none">
-      <div className="grid grid-cols-2 divide-y divide-zinc-100 border-b border-zinc-100 sm:grid-cols-4 sm:divide-y-0 lg:grid-cols-7 lg:divide-x lg:divide-zinc-100">
+      <div className={`grid grid-cols-2 divide-y divide-zinc-100 border-b border-zinc-100 sm:grid-cols-4 sm:divide-y-0 ${mrr ? 'xl:grid-cols-8 xl:divide-x' : 'lg:grid-cols-7 lg:divide-x'}`}>
         {kpis.map((k) => (
           <button
             key={k.key}
             className={`group/kpi px-4 py-4 text-left sm:px-5 sm:py-5 transition-colors ${k.metric ? 'hover:bg-zinc-50/80 active:bg-zinc-100/80' : 'cursor-default'}`}
             onClick={() => k.metric && setHidden((h) => ({ ...h, [k.metric!]: !h[k.metric!] }))}
-            title={k.metric ? (hidden[k.metric] ? 'Show on chart' : 'Hide from chart') : undefined}
+            title={k.metric ? (hidden[k.metric] ? 'Show on chart' : 'Hide from chart') : k.title}
             aria-pressed={k.metric ? !hidden[k.metric] : undefined}
           >
             <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
@@ -92,15 +97,15 @@ export function OverviewCard({
               {k.label}
             </div>
             <div className={`mt-1.5 text-2xl font-semibold sm:mt-2 sm:text-[1.75rem] leading-none tracking-tight tabular-nums transition-colors duration-200 ${k.metric && hidden[k.metric] ? 'text-zinc-400' : 'text-zinc-900'}`}>
-              <CountUp value={c![k.key]} fmt={k.fmt} />
+              <CountUp value={values(k.key)[0]} fmt={k.fmt} />
             </div>
             <div className="mt-2">
-              <Change cur={c![k.key]} prev={p![k.key]} invert={k.invert} />
+              <Change cur={values(k.key)[0]} prev={values(k.key)[1]} invert={k.invert} />
             </div>
           </button>
         ))}
         {data && (
-          <button className="col-span-2 px-4 py-4 text-left transition-colors hover:bg-zinc-50/80 sm:px-5 sm:py-5 lg:col-span-1" onClick={onLive} title="Open the live map (M)">
+          <button className={`px-4 py-4 text-left transition-colors hover:bg-zinc-50/80 sm:px-5 sm:py-5 ${mrr ? '' : 'col-span-2 lg:col-span-1'}`} onClick={onLive} title="Open the live map (M)">
             <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
               Online <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
             </div>
