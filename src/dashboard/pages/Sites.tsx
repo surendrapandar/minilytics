@@ -137,7 +137,10 @@ export function Sites() {
   const bySite = new Map(sparks?.map((s) => [s.id, s]));
   // The name set on the account page (or the Google first name); without one, the greeting just says hello.
   const name = greetName(me.user);
-  const toMain = useMainCurrency(sites, sparks);
+  // '' lets the totals pick the currency most of the money is in; a code fixes it (per browser).
+  const [totalCurrency, setTotalCurrency] = usePref('ml_total_currency', '');
+  const siteCurrencies = [...new Set(sites?.map((s) => s.currency))].sort();
+  const toMain = useMainCurrency(sites, sparks, totalCurrency);
   const totalVisitors = sparks?.reduce((n, s) => n + s.visitors, 0) ?? 0;
   const allRevenue = sparks && sites ? sparks.map((s) => ({ currency: sites.find((x) => x.id === s.id)?.currency ?? 'USD', amount: s.revenue })) : undefined;
   const prevRevenue = sparks && sites ? sparks.map((s) => ({ currency: sites.find((x) => x.id === s.id)?.currency ?? 'USD', amount: s.prevRevenue })) : undefined;
@@ -191,6 +194,17 @@ export function Sites() {
                 <Glyph name="sparkles" size={15} className="text-zinc-400" /> Connect AI
               </button>
               <ThemeSegmented />
+              {siteCurrencies.length > 1 && (
+                <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-zinc-700" title="Currency the revenue of sites in other currencies is converted to, in the totals">
+                  <span>Totals in</span>
+                  <select className="rounded-lg border border-zinc-200 bg-transparent px-1.5 py-1 text-xs" value={totalCurrency} onChange={(e) => setTotalCurrency(e.target.value)}>
+                    <option value="">Auto</option>
+                    {siteCurrencies.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="my-1 border-t border-zinc-100" />
               <button className={MENU_ITEM} onClick={logout}>
                 <Glyph name="logOut" size={15} className="text-zinc-400" /> Log out
@@ -384,13 +398,13 @@ function keepPrevious(kept: RawSpark[] | undefined, next: RawSpark[]): RawSpark[
 }
 
 /**
- * Revenue from sites in different currencies is shown as one total in the main currency (the one most of
- * the money is in), at today's rate. `convert` returns null for a currency whose rate isn't known (yet);
+ * Revenue from sites in different currencies is shown as one total in the main currency (the one picked in
+ * the account menu, or else the one most of the money is in), at today's rate. `convert` returns null for a currency whose rate isn't known (yet);
  * `ready` turns true once the rates are in (at once with a single currency), so charts draw once, converted.
  */
 type ToMain = { main: string; ready: boolean; convert: (amount: number, currency: string) => number | null };
 
-function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMain {
+function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null, chosen = ''): ToMain {
   const byCurrency = useMemo(() => {
     const m = new Map<string, number>();
     for (const s of sparks ?? []) {
@@ -400,7 +414,7 @@ function useMainCurrency(sites: Site[] | null, sparks: SiteSpark[] | null): ToMa
     return m;
   }, [sites, sparks]);
   // Ranked by major units, which is close enough to pick the main currency without a rate.
-  const main = [...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sites?.[0]?.currency ?? 'USD';
+  const main = chosen || ([...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sites?.[0]?.currency ?? 'USD');
   const others = [...byCurrency.keys()].filter((c) => c !== main).sort().join(',');
   const [rates, setRates] = useState<Record<string, number>>({});
   // The currencies the rates were last fetched for: until they match, conversions are pending.
